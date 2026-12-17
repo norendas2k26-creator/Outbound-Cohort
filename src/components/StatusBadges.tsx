@@ -1,44 +1,35 @@
-import type { LeadStatus, TouchStage } from '../types/outbound';
+import type { LeadStatus } from '../types/outbound';
 
-const TOUCH_LABELS: Record<TouchStage, string> = {
-  touch_1: 'Touch 1',
-  touch_2: 'Touch 2',
-  touch_3: 'Touch 3',
-  completed: 'Done',
-};
-
-const TOUCH_STYLES: Record<TouchStage, string> = {
-  touch_1: 'bg-zinc-100 text-zinc-700 border-zinc-200',
-  touch_2: 'bg-amber-50 text-amber-700 border-amber-200',
-  touch_3: 'bg-violet-50 text-violet-700 border-violet-200',
-  completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+const STATUS_LABELS: Record<LeadStatus, string> = {
+  queued: 'Queued',
+  connected: 'Connected',
+  touch1_sent: 'Touch 1 Sent',
+  touch2_sent: 'Touch 2 Sent',
+  touch3_sent: 'Touch 3 Sent',
+  replied_positive: 'Positive Reply',
+  replied_negative: 'Not Interested',
+  booked: 'Booked',
+  archived: 'Archived',
 };
 
 const STATUS_STYLES: Record<LeadStatus, string> = {
   queued: 'bg-blue-50 text-blue-700 border-blue-200',
-  sent: 'bg-zinc-100 text-zinc-600 border-zinc-200',
-  replied: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  connected: 'bg-sky-50 text-sky-700 border-sky-200',
+  touch1_sent: 'bg-amber-50 text-amber-700 border-amber-200',
+  touch2_sent: 'bg-violet-50 text-violet-700 border-violet-200',
+  touch3_sent: 'bg-zinc-100 text-zinc-700 border-zinc-200',
+  replied_positive: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  replied_negative: 'bg-rose-50 text-rose-700 border-rose-200',
   booked: 'bg-teal-50 text-teal-700 border-teal-200',
-  bounced: 'bg-rose-50 text-rose-700 border-rose-200',
-  unsubscribed: 'bg-zinc-100 text-zinc-500 border-zinc-200',
+  archived: 'bg-zinc-100 text-zinc-500 border-zinc-200',
 };
-
-export function TouchBadge({ stage }: { stage: TouchStage }) {
-  return (
-    <span
-      className={`inline-flex items-center px-1.5 py-0.5 text-[11px] font-medium rounded border tabular-nums ${TOUCH_STYLES[stage]}`}
-    >
-      {TOUCH_LABELS[stage]}
-    </span>
-  );
-}
 
 export function StatusBadge({ status }: { status: LeadStatus }) {
   return (
     <span
-      className={`inline-flex items-center px-1.5 py-0.5 text-[11px] font-medium rounded border capitalize ${STATUS_STYLES[status]}`}
+      className={`inline-flex items-center px-1.5 py-0.5 text-[11px] font-medium rounded border whitespace-nowrap ${STATUS_STYLES[status]}`}
     >
-      {status}
+      {STATUS_LABELS[status]}
     </span>
   );
 }

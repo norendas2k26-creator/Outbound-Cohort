@@ -1,103 +1,459 @@
-import { CheckCircle2, Clock, Send } from 'lucide-react';
-import { StatusBadge, TouchBadge } from '../components/StatusBadges';
-import { useWorkspace } from '../lib/workspaceContext';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  Calendar,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  Clock,
+  Copy,
+  ExternalLink,
+  Link2,
+  MoreHorizontal,
+  Send,
+  Sparkles,
+} from 'lucide-react';
+import { StatusBadge } from '../components/StatusBadges';
+import { useWorkspace } from '../context/workspaceStore';
+import { addDaysToLocalDate, getLocalDateString } from '../lib/dateUtils';
+import type { Lead } from '../types/outbound';
+
+type QueueTab = 'touch1' | 'touch2' | 'touch3';
+
+function ensureHttps(url: string): string {
+  const trimmed = url.trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
+}
+
+function OutcomeMenu({
+  lead,
+  onOutcome,
+}: {
+  lead: Lead;
+  onOutcome: (
+    lead: Lead,
+    action: 'positive' | 'negative' | 'booked' | 'snooze'
+  ) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function handleOutside(event: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [open]);
+
+  return (
+    <div className="relative" ref={menuRef}>
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-200 bg-white hover:bg-zinc-50 text-[11px] font-medium text-zinc-700 transition-colors"
+        aria-expanded={open}
+        aria-label={`Outcome menu for ${lead.fullName}`}
+      >
+        <MoreHorizontal className="w-3.5 h-3.5 text-zinc-500" />
+        <span>Outcome</span>
+        <ChevronDown className="w-3 h-3 text-zinc-400" />
+      </button>
+
+      {open && (
+        <div className="absolute right-0 mt-1 w-44 bg-white border border-zinc-200 rounded-md shadow-lg py-1 z-30">
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              onOutcome(lead, 'positive');
+            }}
+            className="w-full px-3 py-1.5 text-left text-[12px] text-emerald-700 hover:bg-emerald-50/70 font-medium"
+          >
+            Positive Reply
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              onOutcome(lead, 'booked');
+            }}
+            className="w-full px-3 py-1.5 text-left text-[12px] text-teal-700 hover:bg-teal-50/70 font-medium"
+          >
+            Booked Meeting
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              onOutcome(lead, 'negative');
+            }}
+            className="w-full px-3 py-1.5 text-left text-[12px] text-rose-600 hover:bg-rose-50/70"
+          >
+            Not Interested
+          </button>
+          <div className="my-1 border-t border-zinc-100" />
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              onOutcome(lead, 'snooze');
+            }}
+            className="w-full px-3 py-1.5 text-left text-[12px] text-zinc-700 hover:bg-zinc-50 flex items-center gap-1.5"
+          >
+            <Clock className="w-3.5 h-3.5 text-zinc-400" />
+            <span>Snooze +2d</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function DailyQueuePage() {
-  const { activeWorkspace, leads, markLeadSent } = useWorkspace();
-  const queuedLeads = leads.filter((lead) => lead.status === 'queued');
-  const remainingCap = Math.max(
-    0,
-    activeWorkspace.dailySendCap - activeWorkspace.sentToday
-  );
+  const { activeWorkspace, cadence, leads, leadsLoading, updateLead } =
+    useWorkspace();
+  const [activeTab, setActiveTab] = useState<QueueTab>('touch1');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const today = getLocalDateString();
+
+  const buckets = useMemo(() => {
+    const touch1 = leads.filter(
+      (lead) =>
+        (lead.status === 'queued' || lead.status === 'connected') &&
+        (!lead.nextFollowupDate || lead.nextFollowupDate <= today)
+    );
+    const touch2 = leads.filter(
+      (lead) =>
+        lead.status === 'touch1_sent' &&
+        Boolean(lead.nextFollowupDate) &&
+        lead.nextFollowupDate! <= today
+    );
+    const touch3 = leads.filter(
+      (lead) =>
+        lead.status === 'touch2_sent' &&
+        Boolean(lead.nextFollowupDate) &&
+        lead.nextFollowupDate! <= today
+    );
+    return { touch1, touch2, touch3 };
+  }, [leads, today]);
+
+  if (!activeWorkspace) {
+    return (
+      <div className="text-[12px] text-zinc-500">Loading workspace...</div>
+    );
+  }
+
+  const currentLeads =
+    activeTab === 'touch1'
+      ? buckets.touch1
+      : activeTab === 'touch2'
+        ? buckets.touch2
+        : buckets.touch3;
+
+  const cap = activeWorkspace.dailySendCap;
+  const sentToday = activeWorkspace.sentToday;
+  const capPct = cap > 0 ? Math.min(100, Math.round((sentToday / cap) * 100)) : 0;
+  const barColor =
+    capPct >= 100
+      ? 'bg-rose-500'
+      : capPct >= 80
+        ? 'bg-amber-500'
+        : 'bg-zinc-900';
+
+  const handleCopyEmail = async (lead: Lead) => {
+    if (!lead.email) return;
+    try {
+      await navigator.clipboard.writeText(lead.email);
+      setCopiedId(lead.id);
+      setTimeout(() => {
+        setCopiedId((current) => (current === lead.id ? null : current));
+      }, 1500);
+    } catch {
+      // Ignore clipboard failure
+    }
+  };
+
+  const handleMarkTouchSent = async (lead: Lead) => {
+    setActionError(null);
+    const nowIso = new Date().toISOString();
+
+    if (activeTab === 'touch1') {
+      const { error } = await updateLead(lead.id, {
+        status: 'touch1_sent',
+        touch1At: nowIso,
+        nextFollowupDate: addDaysToLocalDate(cadence.touch1ToTouch2Days),
+      });
+      if (error) setActionError(error);
+      return;
+    }
+
+    if (activeTab === 'touch2') {
+      const { error } = await updateLead(lead.id, {
+        status: 'touch2_sent',
+        touch2At: nowIso,
+        nextFollowupDate: addDaysToLocalDate(cadence.touch2ToTouch3Days),
+      });
+      if (error) setActionError(error);
+      return;
+    }
+
+    const { error } = await updateLead(lead.id, {
+      status: 'touch3_sent',
+      touch3At: nowIso,
+      nextFollowupDate: null,
+    });
+    if (error) setActionError(error);
+  };
+
+  const handleOutcome = async (
+    lead: Lead,
+    action: 'positive' | 'negative' | 'booked' | 'snooze'
+  ) => {
+    setActionError(null);
+    if (action === 'positive') {
+      const { error } = await updateLead(lead.id, {
+        status: 'replied_positive',
+        nextFollowupDate: null,
+      });
+      if (error) setActionError(error);
+      return;
+    }
+    if (action === 'negative') {
+      const { error } = await updateLead(lead.id, {
+        status: 'replied_negative',
+        nextFollowupDate: null,
+      });
+      if (error) setActionError(error);
+      return;
+    }
+    if (action === 'booked') {
+      const { error } = await updateLead(lead.id, {
+        status: 'booked',
+        nextFollowupDate: null,
+      });
+      if (error) setActionError(error);
+      return;
+    }
+    const { error } = await updateLead(lead.id, {
+      nextFollowupDate: addDaysToLocalDate(2),
+    });
+    if (error) setActionError(error);
+  };
+
+  const touchButtonLabel =
+    activeTab === 'touch1'
+      ? 'Mark Touch 1 Sent'
+      : activeTab === 'touch2'
+        ? 'Mark Touch 2 Sent'
+        : 'Mark Touch 3 Sent';
+
+  const tabs: ReadonlyArray<{ id: QueueTab; label: string; count: number }> = [
+    { id: 'touch1', label: 'Touch 1 Due', count: buckets.touch1.length },
+    { id: 'touch2', label: 'Touch 2 Due', count: buckets.touch2.length },
+    { id: 'touch3', label: 'Touch 3 Due', count: buckets.touch3.length },
+  ];
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-4">
+      {/* Header + Live Daily Send Cap Progress Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border border-zinc-200 rounded-lg px-4 py-3">
         <div>
           <h2 className="text-[16px] font-semibold tracking-tight text-zinc-900">
             Daily Queue
           </h2>
           <p className="text-[12px] text-zinc-500">
-            Touch 1–3 follow-up sprint due today for {activeWorkspace.name}.
+            Actionable Touch 1–3 follow-up sprint due today or overdue in{' '}
+            {activeWorkspace.name}.
           </p>
         </div>
-        <div className="flex items-center gap-2 text-[12px] text-zinc-600 bg-white border border-zinc-200 rounded-md px-2.5 py-1 tabular-nums">
-          <Clock className="w-3.5 h-3.5 text-zinc-400" />
-          <span>{remainingCap} sends remaining today</span>
+
+        <div className="w-full sm:w-64 space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] font-medium tabular-nums">
+            <span className="text-zinc-600">Daily Send Cap</span>
+            <span className="text-zinc-900">
+              {sentToday} / {cap} touches today
+            </span>
+          </div>
+          <div className="w-full h-1.5 bg-zinc-100 rounded-full overflow-hidden">
+            <div
+              className={`h-full transition-all duration-200 ${barColor}`}
+              style={{ width: `${capPct}%` }}
+            />
+          </div>
         </div>
       </div>
 
-      <div className="bg-white border border-zinc-200 rounded-lg overflow-hidden">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="border-b border-zinc-200 bg-zinc-50/80 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-              <th className="py-2 px-3">Lead</th>
-              <th className="py-2 px-3">Company &amp; Role</th>
-              <th className="py-2 px-3">Cohort</th>
-              <th className="py-2 px-3">Stage</th>
-              <th className="py-2 px-3">Status</th>
-              <th className="py-2 px-3">Notes</th>
-              <th className="py-2 px-3 text-right">Action</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-zinc-100 text-[12px]">
-            {queuedLeads.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="py-10 text-center text-zinc-500">
-                  <div className="inline-flex flex-col items-center gap-1.5">
-                    <CheckCircle2 className="w-5 h-5 text-emerald-500" />
-                    <span className="font-medium text-zinc-700">
-                      Queue clear for {activeWorkspace.name}
-                    </span>
-                    <span className="text-[11px] text-zinc-400">
-                      All scheduled touches for today have been completed.
-                    </span>
-                  </div>
-                </td>
-              </tr>
-            ) : (
-              queuedLeads.map((lead) => (
-                <tr
-                  key={lead.id}
-                  className="hover:bg-zinc-50/80 transition-colors"
+      {/* 3 Crisp Tabs */}
+      <div className="flex items-center justify-between gap-4 border-b border-zinc-200">
+        <div className="flex items-center gap-1" role="tablist">
+          {tabs.map((tab) => {
+            const selected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setActiveTab(tab.id)}
+                className={`px-3 py-2 text-[12px] font-medium border-b-2 -mb-px flex items-center gap-2 transition-colors ${
+                  selected
+                    ? 'border-zinc-900 text-zinc-900'
+                    : 'border-transparent text-zinc-500 hover:text-zinc-800'
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={`px-1.5 py-0.5 text-[10px] rounded-full tabular-nums ${
+                    selected
+                      ? 'bg-zinc-900 text-white'
+                      : 'bg-zinc-100 text-zinc-600'
+                  }`}
                 >
-                  <td className="py-2.5 px-3">
-                    <div className="font-medium text-zinc-900">
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="text-[11px] text-zinc-400 tabular-nums hidden sm:block">
+          Due &le; {today}
+        </div>
+      </div>
+
+      {actionError && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 px-3 py-2 rounded-md bg-rose-50 border border-rose-200 text-[12px] text-rose-700"
+        >
+          <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+          <span>{actionError}</span>
+        </div>
+      )}
+
+      {/* Actionable Lead Cards / Rows */}
+      <div className="bg-white border border-zinc-200 rounded-lg divide-y divide-zinc-100">
+        {leadsLoading && leads.length === 0 ? (
+          <div className="py-10 text-center text-[12px] text-zinc-500">
+            Loading workspace queue...
+          </div>
+        ) : currentLeads.length === 0 ? (
+          <div className="py-12 text-center">
+            <div className="inline-flex flex-col items-center gap-1.5">
+              <CheckCircle2 className="w-5 h-5 text-emerald-500" />
+              <span className="text-[13px] font-medium text-zinc-800">
+                No leads due in this tab
+              </span>
+              <span className="text-[11px] text-zinc-400">
+                You’re caught up for {activeWorkspace.name}.
+              </span>
+            </div>
+          </div>
+        ) : (
+          currentLeads.map((lead) => {
+            const roleCompany = [lead.title, lead.company]
+              .filter(Boolean)
+              .join(' @ ');
+            const isOverdue =
+              Boolean(lead.nextFollowupDate) && lead.nextFollowupDate! < today;
+
+            return (
+              <div
+                key={lead.id}
+                className="px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-zinc-50/70 transition-colors"
+              >
+                <div className="min-w-0 space-y-1 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[13px] font-semibold text-zinc-900">
                       {lead.fullName}
-                    </div>
-                    <div className="text-[11px] text-zinc-500">{lead.email}</div>
-                  </td>
-                  <td className="py-2.5 px-3">
-                    <div className="text-zinc-900">{lead.company}</div>
-                    <div className="text-[11px] text-zinc-500">{lead.role}</div>
-                  </td>
-                  <td className="py-2.5 px-3 text-zinc-600 max-w-[180px] truncate">
-                    {lead.cohortName}
-                  </td>
-                  <td className="py-2.5 px-3">
-                    <TouchBadge stage={lead.currentTouch} />
-                  </td>
-                  <td className="py-2.5 px-3">
+                    </span>
+                    {roleCompany && (
+                      <span className="text-[12px] text-zinc-600">
+                        {roleCompany}
+                      </span>
+                    )}
                     <StatusBadge status={lead.status} />
-                  </td>
-                  <td className="py-2.5 px-3 text-zinc-500 max-w-[220px] truncate">
-                    {lead.notes ?? '—'}
-                  </td>
-                  <td className="py-2.5 px-3 text-right">
+                    <span className="text-[11px] px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-600 truncate max-w-[200px]">
+                      {lead.cohortName}
+                    </span>
+                    {isOverdue && (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-rose-600 font-medium tabular-nums">
+                        <Calendar className="w-3 h-3" />
+                        Overdue ({lead.nextFollowupDate})
+                      </span>
+                    )}
+                  </div>
+
+                  {lead.signalNote && (
+                    <div className="flex items-start gap-1.5 text-[12px] text-zinc-600">
+                      <Sparkles className="w-3.5 h-3.5 text-amber-500 mt-0.5 shrink-0" />
+                      <span>{lead.signalNote}</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Quick links + Actions */}
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {lead.linkedinUrl && (
+                    <a
+                      href={ensureHttps(lead.linkedinUrl)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-200 bg-white hover:bg-zinc-50 text-[11px] font-medium text-zinc-700 transition-colors"
+                      title={lead.linkedinUrl}
+                    >
+                      <Link2 className="w-3 h-3 text-sky-600" />
+                      <span>LinkedIn</span>
+                      <ExternalLink className="w-2.5 h-2.5 text-zinc-400" />
+                    </a>
+                  )}
+
+                  {lead.email && (
                     <button
                       type="button"
-                      onClick={() => markLeadSent(lead.id)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-zinc-900 hover:bg-zinc-800 text-white text-[11px] font-medium transition-colors"
+                      onClick={() => handleCopyEmail(lead)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-200 bg-white hover:bg-zinc-50 text-[11px] font-medium text-zinc-700 transition-colors"
+                      title={`Copy ${lead.email}`}
                     >
-                      <Send className="w-3 h-3" />
-                      <span>Mark Sent</span>
+                      {copiedId === lead.id ? (
+                        <>
+                          <Check className="w-3 h-3 text-emerald-600" />
+                          <span className="text-emerald-700">Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3 text-zinc-400" />
+                          <span className="max-w-[140px] truncate">
+                            {lead.email}
+                          </span>
+                        </>
+                      )}
                     </button>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+                  )}
+
+                  <OutcomeMenu lead={lead} onOutcome={handleOutcome} />
+
+                  <button
+                    type="button"
+                    onClick={() => handleMarkTouchSent(lead)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-zinc-900 hover:bg-zinc-800 text-white text-[11px] font-medium transition-colors"
+                  >
+                    <Send className="w-3 h-3" />
+                    <span>{touchButtonLabel}</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })
+        )}
       </div>
     </div>
   );

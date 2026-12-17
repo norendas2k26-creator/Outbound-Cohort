@@ -1,23 +1,15 @@
-import type { ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
-import { WorkspaceProvider } from './components/WorkspaceProvider';
-import { useWorkspace } from './lib/workspaceContext';
+import { ProtectedRoute } from './components/ProtectedRoute';
+import { AuthProvider } from './context/AuthContext';
+import { WorkspaceProvider } from './context/WorkspaceContext';
 import { AllLeadsPage } from './pages/AllLeadsPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { CohortsPage } from './pages/CohortsPage';
 import { DailyQueuePage } from './pages/DailyQueuePage';
-import { ImportCsvPage } from './pages/ImportCsvPage';
+import { ImportCsv } from './pages/ImportCsv';
 import { LoginPage } from './pages/LoginPage';
 import { SettingsPage } from './pages/SettingsPage';
-
-function RequireAuth({ children }: { children: ReactNode }) {
-  const { isAuthenticated } = useWorkspace();
-  if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
-  }
-  return children;
-}
 
 function AppRoutes() {
   return (
@@ -25,16 +17,16 @@ function AppRoutes() {
       <Route path="/login" element={<LoginPage />} />
       <Route
         element={
-          <RequireAuth>
+          <ProtectedRoute>
             <AppShell />
-          </RequireAuth>
+          </ProtectedRoute>
         }
       >
-        <Route path="/" element={<Navigate to="/queue" replace />} />
+        <Route path="/" element={<DailyQueuePage />} />
         <Route path="/queue" element={<DailyQueuePage />} />
         <Route path="/leads" element={<AllLeadsPage />} />
         <Route path="/cohorts" element={<CohortsPage />} />
-        <Route path="/import" element={<ImportCsvPage />} />
+        <Route path="/import" element={<ImportCsv />} />
         <Route path="/analytics" element={<AnalyticsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
       </Route>
@@ -45,11 +37,13 @@ function AppRoutes() {
 
 export function App() {
   return (
-    <WorkspaceProvider>
-      <BrowserRouter>
-        <AppRoutes />
-      </BrowserRouter>
-    </WorkspaceProvider>
+    <AuthProvider>
+      <WorkspaceProvider>
+        <BrowserRouter>
+          <AppRoutes />
+        </BrowserRouter>
+      </WorkspaceProvider>
+    </AuthProvider>
   );
 }
 

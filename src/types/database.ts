@@ -150,25 +150,29 @@ export interface LeadUpdate {
   updated_at?: string;
 }
 
+type TableShape<T> = {
+  [K in keyof T]: T[K];
+};
+
 export interface Database {
   public: {
     Tables: {
       profiles: {
-        Row: ProfileRow;
-        Insert: ProfileInsert;
-        Update: ProfileUpdate;
+        Row: TableShape<ProfileRow>;
+        Insert: TableShape<ProfileInsert>;
+        Update: TableShape<ProfileUpdate>;
         Relationships: [];
       };
       workspaces: {
-        Row: WorkspaceRow;
-        Insert: WorkspaceInsert;
-        Update: WorkspaceUpdate;
+        Row: TableShape<WorkspaceRow>;
+        Insert: TableShape<WorkspaceInsert>;
+        Update: TableShape<WorkspaceUpdate>;
         Relationships: [];
       };
       cohorts: {
-        Row: CohortRow;
-        Insert: CohortInsert;
-        Update: CohortUpdate;
+        Row: TableShape<CohortRow>;
+        Insert: TableShape<CohortInsert>;
+        Update: TableShape<CohortUpdate>;
         Relationships: [
           {
             foreignKeyName: 'cohorts_workspace_id_fkey';
@@ -180,9 +184,9 @@ export interface Database {
         ];
       };
       leads: {
-        Row: LeadRow;
-        Insert: LeadInsert;
-        Update: LeadUpdate;
+        Row: TableShape<LeadRow>;
+        Insert: TableShape<LeadInsert>;
+        Update: TableShape<LeadUpdate>;
         Relationships: [
           {
             foreignKeyName: 'leads_workspace_id_fkey';

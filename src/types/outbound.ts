@@ -1,12 +1,6 @@
-export type TouchStage = 'touch_1' | 'touch_2' | 'touch_3' | 'completed';
+import type { DbLeadStatus } from './database';
 
-export type LeadStatus =
-  | 'queued'
-  | 'sent'
-  | 'replied'
-  | 'booked'
-  | 'bounced'
-  | 'unsubscribed';
+export type LeadStatus = DbLeadStatus;
 
 export type CohortStatus = 'active' | 'paused' | 'completed';
 
@@ -25,6 +19,7 @@ export interface Cohort {
   id: string;
   workspaceId: string;
   name: string;
+  targetDescription?: string;
   createdAt: string;
   status: CohortStatus;
   totalLeads: number;
@@ -38,19 +33,22 @@ export interface Cohort {
 export interface Lead {
   id: string;
   workspaceId: string;
-  cohortId: string;
+  cohortId: string | null;
   cohortName: string;
+  userId: string;
   fullName: string;
-  firstName: string;
-  role: string;
   company: string;
+  title: string;
   email: string;
-  linkedinUrl?: string;
-  currentTouch: TouchStage;
+  linkedinUrl: string;
+  signalNote: string;
   status: LeadStatus;
-  nextDueDate: string;
-  lastTouchedAt?: string;
-  notes?: string;
+  touch1At: string | null;
+  touch2At: string | null;
+  touch3At: string | null;
+  nextFollowupDate: string | null;
+  notes: string;
+  createdAt: string;
 }
 
 export interface UserProfile {
