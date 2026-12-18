@@ -1,4 +1,4 @@
--- SprintPulse initial schema, triggers, indexes, and Row-Level Security
+-- SprintPulse initial schema, triggers, indexes, grants, and Row-Level Security
 create extension if not exists "pgcrypto";
 
 -- ---------------------------------------------------------------------------
@@ -7,12 +7,15 @@ create extension if not exists "pgcrypto";
 create or replace function public.set_updated_at()
 returns trigger
 language plpgsql
+set search_path = ''
 as $$
 begin
   new.updated_at = now();
   return new;
 end;
 $$;
+
+revoke all on function public.set_updated_at() from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 1. profiles
@@ -115,6 +118,9 @@ create table if not exists public.leads (
 create index if not exists idx_leads_workspace_id
   on public.leads(workspace_id);
 
+create index if not exists idx_leads_cohort_id
+  on public.leads(cohort_id);
+
 create index if not exists idx_leads_user_id
   on public.leads(user_id);
 
@@ -136,7 +142,7 @@ create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 begin
   insert into public.profiles (id, email, full_name, subscription_status, trial_ends_at)
@@ -153,11 +159,32 @@ begin
 end;
 $$;
 
+revoke all on function public.handle_new_user() from public, anon, authenticated;
+
 drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert on auth.users
   for each row
   execute function public.handle_new_user();
+
+-- ---------------------------------------------------------------------------
+-- Explicit Data API grants (opt-in table exposure for authenticated users)
+-- ---------------------------------------------------------------------------
+grant usage on schema public to authenticated, service_role;
+
+revoke all on table
+  public.profiles,
+  public.workspaces,
+  public.cohorts,
+  public.leads
+from public, anon;
+
+grant select, insert, update, delete on table
+  public.profiles,
+  public.workspaces,
+  public.cohorts,
+  public.leads
+to authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
 -- Row-Level Security (RLS)
@@ -167,90 +194,106 @@ alter table public.workspaces enable row level security;
 alter table public.cohorts enable row level security;
 alter table public.leads enable row level security;
 
--- profiles policies (auth.uid() = id)
+-- profiles policies ((select auth.uid()) = id)
 create policy "profiles_select_own"
   on public.profiles
   for select
-  using (auth.uid() = id);
+  to authenticated
+  using ((select auth.uid()) = id);
 
 create policy "profiles_insert_own"
   on public.profiles
   for insert
-  with check (auth.uid() = id);
+  to authenticated
+  with check ((select auth.uid()) = id);
 
 create policy "profiles_update_own"
   on public.profiles
   for update
-  using (auth.uid() = id)
-  with check (auth.uid() = id);
+  to authenticated
+  using ((select auth.uid()) = id)
+  with check ((select auth.uid()) = id);
 
 create policy "profiles_delete_own"
   on public.profiles
   for delete
-  using (auth.uid() = id);
+  to authenticated
+  using ((select auth.uid()) = id);
 
--- workspaces policies (auth.uid() = user_id)
+-- workspaces policies ((select auth.uid()) = user_id)
 create policy "workspaces_select_own"
   on public.workspaces
   for select
-  using (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id);
 
 create policy "workspaces_insert_own"
   on public.workspaces
   for insert
-  with check (auth.uid() = user_id);
+  to authenticated
+  with check ((select auth.uid()) = user_id);
 
 create policy "workspaces_update_own"
   on public.workspaces
   for update
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
 
 create policy "workspaces_delete_own"
   on public.workspaces
   for delete
-  using (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id);
 
--- cohorts policies (auth.uid() = user_id)
+-- cohorts policies ((select auth.uid()) = user_id)
 create policy "cohorts_select_own"
   on public.cohorts
   for select
-  using (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id);
 
 create policy "cohorts_insert_own"
   on public.cohorts
   for insert
-  with check (auth.uid() = user_id);
+  to authenticated
+  with check ((select auth.uid()) = user_id);
 
 create policy "cohorts_update_own"
   on public.cohorts
   for update
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
 
 create policy "cohorts_delete_own"
   on public.cohorts
   for delete
-  using (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id);
 
--- leads policies (auth.uid() = user_id)
+-- leads policies ((select auth.uid()) = user_id)
 create policy "leads_select_own"
   on public.leads
   for select
-  using (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id);
 
 create policy "leads_insert_own"
   on public.leads
   for insert
-  with check (auth.uid() = user_id);
+  to authenticated
+  with check ((select auth.uid()) = user_id);
 
 create policy "leads_update_own"
   on public.leads
   for update
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
 
 create policy "leads_delete_own"
   on public.leads
   for delete
-  using (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id);

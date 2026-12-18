@@ -3,7 +3,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/authStore';
 
 export function ProtectedRoute({ children }: { children: ReactNode }) {
-  const { user, loading } = useAuth();
+  const { user, loading, passwordRecovery } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -14,6 +14,10 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
         </div>
       </div>
     );
+  }
+
+  if (passwordRecovery) {
+    return <Navigate to="/login" replace />;
   }
 
   if (!user) {

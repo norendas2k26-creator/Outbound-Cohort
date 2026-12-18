@@ -58,32 +58,65 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
   const [fetchedProfile, setFetchedProfile] = useState<ProfileRow | null>(null);
   const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
+  const [passwordRecovery, setPasswordRecovery] = useState<boolean>(false);
 
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) {
       return;
     }
 
+    const client = supabase;
     let mounted = true;
 
-    supabase.auth
-      .getSession()
-      .then(({ data, error }) => {
+    async function hydrateSession() {
+      try {
+        const { data, error } = await client.auth.getSession();
         if (!mounted) return;
-        if (!error) {
-          setSession(data.session);
-          setUser(data.session?.user ?? null);
+        if (error || !data.session) {
+          setSession(null);
+          setUser(null);
+          setLoading(false);
+          return;
         }
-        setLoading(false);
-      })
-      .catch(() => {
-        if (mounted) setLoading(false);
-      });
+
+        const { data: userData, error: userError } = await client.auth.getUser();
+        if (!mounted) return;
+
+        if (
+          userError &&
+          (userError.status === 401 || userError.status === 403)
+        ) {
+          await client.auth.signOut();
+          if (!mounted) return;
+          setSession(null);
+          setUser(null);
+          setLoading(false);
+          return;
+        }
+
+        setSession(data.session);
+        setUser(userData.user ?? data.session.user);
+      } catch {
+        // Keep loading complete even if network check fails
+      } finally {
+        if (mounted) {
+          setLoading(false);
+        }
+      }
+    }
+
+    void hydrateSession();
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    } = client.auth.onAuthStateChange((event, nextSession) => {
       if (!mounted) return;
+      if (event === 'PASSWORD_RECOVERY') {
+        setPasswordRecovery(true);
+      } else if (event === 'SIGNED_OUT') {
+        setPasswordRecovery(false);
+        setFetchedProfile(null);
+      }
       setSession(nextSession);
       setUser(nextSession?.user ?? null);
       setLoading(false);
@@ -151,6 +184,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { error: error.message };
       }
 
+      setPasswordRecovery(false);
       setSession(data.session);
       setUser(data.user);
       return { error: null };
@@ -185,6 +219,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         email: trimmedEmail,
         password,
         options: {
+          emailRedirectTo: `${window.location.origin}/queue`,
           data: trimmedName ? { full_name: trimmedName } : undefined,
         },
       });
@@ -229,11 +264,64 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     []
   );
 
+  const resetPasswordForEmail = useCallback(
+    async (email: string): Promise<AuthResult> => {
+      const trimmedEmail = email.trim();
+      if (!trimmedEmail) {
+        return { error: 'Enter your work email address.' };
+      }
+
+      if (!isSupabaseConfigured || !supabase) {
+        return { error: 'Password reset emails require Supabase Auth.' };
+      }
+
+      const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
+        redirectTo: `${window.location.origin}/login`,
+      });
+
+      if (error) {
+        return { error: error.message };
+      }
+
+      return { error: null };
+    },
+    []
+  );
+
+  const updatePassword = useCallback(
+    async (newPassword: string): Promise<AuthResult> => {
+      if (newPassword.length < 6) {
+        return { error: 'Password must be at least 6 characters.' };
+      }
+
+      if (!isSupabaseConfigured || !supabase) {
+        setPasswordRecovery(false);
+        return { error: null };
+      }
+
+      const { data, error } = await supabase.auth.updateUser({
+        password: newPassword,
+      });
+
+      if (error) {
+        return { error: error.message };
+      }
+
+      setPasswordRecovery(false);
+      if (data.user) {
+        setUser(data.user);
+      }
+      return { error: null };
+    },
+    []
+  );
+
   const signOut = useCallback(async (): Promise<void> => {
     if (!isSupabaseConfigured || !supabase) {
       localStorage.removeItem(DEMO_USER_STORAGE_KEY);
       setSession(null);
       setUser(null);
+      setPasswordRecovery(false);
       return;
     }
 
@@ -241,6 +329,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSession(null);
     setUser(null);
     setFetchedProfile(null);
+    setPasswordRecovery(false);
   }, []);
 
   return (
@@ -250,9 +339,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         profile,
         loading,
+        passwordRecovery,
         signInWithPassword,
         signUp,
         signInWithOAuth,
+        resetPasswordForEmail,
+        updatePassword,
         signOut,
       }}
     >

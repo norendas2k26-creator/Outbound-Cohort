@@ -12,6 +12,7 @@ export interface AuthContextValue {
   user: User | null;
   profile: ProfileRow | null;
   loading: boolean;
+  passwordRecovery: boolean;
   signInWithPassword: (email: string, password: string) => Promise<AuthResult>;
   signUp: (
     email: string,
@@ -19,6 +20,8 @@ export interface AuthContextValue {
     fullName?: string
   ) => Promise<AuthResult>;
   signInWithOAuth: (provider: 'google') => Promise<AuthResult>;
+  resetPasswordForEmail: (email: string) => Promise<AuthResult>;
+  updatePassword: (newPassword: string) => Promise<AuthResult>;
   signOut: () => Promise<void>;
 }
 

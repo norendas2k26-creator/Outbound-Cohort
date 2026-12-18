@@ -39,6 +39,8 @@ import {
 
 const ACTIVE_WORKSPACE_KEY_PREFIX = 'sprintpulse_active_workspace_';
 const DEMO_WORKSPACES_KEY_PREFIX = 'sprintpulse_demo_workspaces_';
+const DEMO_COHORTS_KEY_PREFIX = 'sprintpulse_demo_cohorts_';
+const DEMO_LEADS_KEY_PREFIX = 'sprintpulse_demo_leads_';
 const CADENCE_KEY_PREFIX = 'sprintpulse_cadence_';
 const TEMPLATES_KEY_PREFIX = 'sprintpulse_touch_templates_';
 const ZOHO_REGION_KEY_PREFIX = 'sprintpulse_zoho_region_';
@@ -240,6 +242,22 @@ function getStorageKey(prefix: string, userId: string): string {
   return `${prefix}${userId}`;
 }
 
+function readDemoStoredArray<T>(
+  prefix: string,
+  userId: string | undefined,
+  fallback: T[]
+): T[] {
+  if (!userId) return fallback;
+  try {
+    const raw = localStorage.getItem(getStorageKey(prefix, userId));
+    if (raw === null) return fallback;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 function WorkspaceProviderInner({
   user,
   children,
@@ -254,12 +272,40 @@ function WorkspaceProviderInner({
   const [loading, setLoading] = useState<boolean>(Boolean(user));
   const [leadsLoading, setLeadsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  const [allCohorts, setAllCohorts] = useState<Cohort[]>(
-    isSupabaseConfigured ? [] : INITIAL_COHORTS
+  const [allCohorts, setAllCohorts] = useState<Cohort[]>(() =>
+    isSupabaseConfigured
+      ? []
+      : readDemoStoredArray(DEMO_COHORTS_KEY_PREFIX, user?.id, INITIAL_COHORTS)
   );
-  const [allLeads, setAllLeads] = useState<Lead[]>(
-    isSupabaseConfigured ? [] : INITIAL_LEADS
+  const [allLeads, setAllLeads] = useState<Lead[]>(() =>
+    isSupabaseConfigured
+      ? []
+      : readDemoStoredArray(DEMO_LEADS_KEY_PREFIX, user?.id, INITIAL_LEADS)
   );
+
+  useEffect(() => {
+    if ((isSupabaseConfigured && supabase) || !user) return;
+    try {
+      localStorage.setItem(
+        getStorageKey(DEMO_COHORTS_KEY_PREFIX, user.id),
+        JSON.stringify(allCohorts)
+      );
+    } catch {
+      // Ignore storage write failures
+    }
+  }, [allCohorts, user]);
+
+  useEffect(() => {
+    if ((isSupabaseConfigured && supabase) || !user) return;
+    try {
+      localStorage.setItem(
+        getStorageKey(DEMO_LEADS_KEY_PREFIX, user.id),
+        JSON.stringify(allLeads)
+      );
+    } catch {
+      // Ignore storage write failures
+    }
+  }, [allLeads, user]);
 
   const persistActiveWorkspaceId = useCallback(
     (userId: string, workspaceId: string) => {
