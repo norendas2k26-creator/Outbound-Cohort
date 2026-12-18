@@ -3,18 +3,41 @@ import { useSearchParams } from 'react-router-dom';
 import Papa from 'papaparse';
 import {
   Archive,
+  CheckCircle2,
+  Clock,
   Download,
+  ExternalLink,
   FolderInput,
+  Link2,
   Plus,
   Search,
   Trash2,
 } from 'lucide-react';
 import { AddLeadModal } from '../components/AddLeadModal';
 import { LeadDrawer } from '../components/LeadDrawer';
+import { LinkedInSyncModal } from '../components/LinkedInSyncModal';
 import { LEAD_STATUS_OPTIONS } from '../lib/leadStatuses';
+import {
+  getEffectiveLinkedInStatus,
+  LINKEDIN_CONNECTION_STATUS_OPTIONS,
+  type LinkedInConnectionStatus,
+} from '../lib/linkedinConnections';
 import { useWorkspace } from '../context/workspaceStore';
 import { getLocalDateString } from '../lib/dateUtils';
 import type { LeadStatus } from '../types/outbound';
+
+function ensureHttps(url: string): string {
+  const trimmed = url.trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
+}
+
+const LI_SELECT_STYLES: Record<LinkedInConnectionStatus, string> = {
+  not_sent: 'bg-white border-zinc-200 text-zinc-600',
+  pending: 'bg-amber-50 border-amber-200 text-amber-800',
+  accepted: 'bg-emerald-50 border-emerald-200 text-emerald-800',
+};
 
 export function AllLeadsPage() {
   const {
@@ -22,6 +45,9 @@ export function AllLeadsPage() {
     cohorts,
     leads,
     leadsLoading,
+    linkedinStatuses,
+    setLinkedInStatus,
+    bulkSetLinkedInStatus,
     updateLead,
     bulkUpdateLeads,
     bulkDeleteLeads,
@@ -31,11 +57,13 @@ export function AllLeadsPage() {
   const [query, setQuery] = useState('');
   const cohortFilter = searchParams.get('cohort') ?? 'all';
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [liFilter, setLiFilter] = useState<string>('all');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkCohortId, setBulkCohortId] = useState<string>('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [drawerLeadId, setDrawerLeadId] = useState<string | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -46,6 +74,13 @@ export function AllLeadsPage() {
       if (statusFilter !== 'all' && lead.status !== statusFilter) {
         return false;
       }
+      if (liFilter !== 'all') {
+        const liStatus = getEffectiveLinkedInStatus(
+          lead,
+          linkedinStatuses[lead.id]
+        );
+        if (liStatus !== liFilter) return false;
+      }
       if (!q) return true;
       return (
         lead.fullName.toLowerCase().includes(q) ||
@@ -53,7 +88,7 @@ export function AllLeadsPage() {
         lead.email.toLowerCase().includes(q)
       );
     });
-  }, [leads, cohortFilter, statusFilter, query]);
+  }, [leads, cohortFilter, statusFilter, liFilter, linkedinStatuses, query]);
 
   if (!activeWorkspace) {
     return (
@@ -131,6 +166,10 @@ export function AllLeadsPage() {
       title: lead.title,
       email: lead.email,
       linkedin_url: lead.linkedinUrl,
+      linkedin_connection: getEffectiveLinkedInStatus(
+        lead,
+        linkedinStatuses[lead.id]
+      ),
       cohort: lead.cohortName,
       status: lead.status,
       signal_note: lead.signalNote,
@@ -166,7 +205,15 @@ export function AllLeadsPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSyncModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-zinc-200 bg-white hover:bg-zinc-50 text-[12px] font-medium text-zinc-700"
+          >
+            <Link2 className="w-3.5 h-3.5 text-sky-600" />
+            <span>Sync LinkedIn CSV</span>
+          </button>
           <button
             type="button"
             onClick={handleExportCsv}
@@ -241,6 +288,20 @@ export function AllLeadsPage() {
             </option>
           ))}
         </select>
+
+        <select
+          aria-label="Filter by LinkedIn connection"
+          value={liFilter}
+          onChange={(e) => setLiFilter(e.target.value)}
+          className="px-2.5 py-1.5 text-[12px] bg-white border border-zinc-200 rounded-md focus:outline-none focus:border-zinc-400"
+        >
+          <option value="all">All LinkedIn</option>
+          {LINKEDIN_CONNECTION_STATUS_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              LI: {opt.label}
+            </option>
+          ))}
+        </select>
       </div>
 
       {/* Bulk Action Bar */}
@@ -275,6 +336,30 @@ export function AllLeadsPage() {
                 </button>
               </div>
             )}
+
+            <button
+              type="button"
+              onClick={() => {
+                void bulkSetLinkedInStatus(activeSelectedIds, 'pending');
+                setSelectedIds([]);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] font-medium"
+            >
+              <Clock className="w-3 h-3 text-amber-300" />
+              <span>LI Pending</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                void bulkSetLinkedInStatus(activeSelectedIds, 'accepted');
+                setSelectedIds([]);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] font-medium"
+            >
+              <CheckCircle2 className="w-3 h-3 text-emerald-300" />
+              <span>LI Accepted</span>
+            </button>
 
             <button
               type="button"
@@ -323,6 +408,7 @@ export function AllLeadsPage() {
                 <th className="py-2 px-3">Email</th>
                 <th className="py-2 px-3">Cohort</th>
                 <th className="py-2 px-3">Status</th>
+                <th className="py-2 px-3">LinkedIn</th>
                 <th className="py-2 px-3">Next Follow-up</th>
                 <th className="py-2 px-3">Notes</th>
               </tr>
@@ -330,19 +416,23 @@ export function AllLeadsPage() {
             <tbody className="divide-y divide-zinc-100 text-[12px]">
               {leadsLoading && leads.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-zinc-500">
+                  <td colSpan={9} className="py-10 text-center text-zinc-500">
                     Loading workspace leads...
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-zinc-500">
+                  <td colSpan={9} className="py-10 text-center text-zinc-500">
                     No matching leads in {activeWorkspace.name}.
                   </td>
                 </tr>
               ) : (
                 filtered.map((lead) => {
                   const isSelected = activeSelectedIds.includes(lead.id);
+                  const liStatus = getEffectiveLinkedInStatus(
+                    lead,
+                    linkedinStatuses[lead.id]
+                  );
                   return (
                     <tr
                       key={lead.id}
@@ -399,6 +489,41 @@ export function AllLeadsPage() {
                           ))}
                         </select>
                       </td>
+                      <td
+                        className="py-2 px-3"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="inline-flex items-center gap-1.5">
+                          <select
+                            aria-label={`LinkedIn status for ${lead.fullName}`}
+                            value={liStatus}
+                            onChange={(e) =>
+                              void setLinkedInStatus(
+                                lead.id,
+                                e.target.value as LinkedInConnectionStatus
+                              )
+                            }
+                            className={`px-2 py-1 text-[11px] font-medium border rounded focus:outline-none ${LI_SELECT_STYLES[liStatus]}`}
+                          >
+                            {LINKEDIN_CONNECTION_STATUS_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                          {lead.linkedinUrl && (
+                            <a
+                              href={ensureHttps(lead.linkedinUrl)}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="Open LinkedIn profile"
+                              className="p-1 rounded hover:bg-zinc-100 text-sky-600"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          )}
+                        </div>
+                      </td>
                       <td className="py-2 px-3 text-zinc-500 tabular-nums whitespace-nowrap">
                         {lead.nextFollowupDate ?? '—'}
                       </td>
@@ -426,6 +551,17 @@ export function AllLeadsPage() {
       <AddLeadModal
         open={addModalOpen}
         onClose={() => setAddModalOpen(false)}
+      />
+
+      <LinkedInSyncModal
+        open={syncModalOpen}
+        workspaceName={activeWorkspace.name}
+        leads={leads}
+        linkedinStatuses={linkedinStatuses}
+        onClose={() => setSyncModalOpen(false)}
+        onApplyAccepted={(leadIds, connectedOnByLeadId) =>
+          bulkSetLinkedInStatus(leadIds, 'accepted', { connectedOnByLeadId })
+        }
       />
     </div>
   );

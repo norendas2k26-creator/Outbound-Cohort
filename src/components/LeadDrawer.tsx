@@ -1,6 +1,12 @@
 import { useState, type FormEvent } from 'react';
 import { ExternalLink, Link2, Loader2, X } from 'lucide-react';
-import type { LeadPatch } from '../context/workspaceStore';
+import { useWorkspace, type LeadPatch } from '../context/workspaceStore';
+import {
+  getEffectiveLinkedInStatus,
+  LINKEDIN_CONNECTION_STATUS_OPTIONS,
+  LINKEDIN_SENT_INVITATIONS_URL,
+  type LinkedInConnectionStatus,
+} from '../lib/linkedinConnections';
 import type { Lead, LeadStatus } from '../types/outbound';
 import { LEAD_STATUS_OPTIONS } from '../lib/leadStatuses';
 
@@ -18,6 +24,7 @@ function ensureHttps(url: string): string {
 }
 
 export function LeadDrawer({ lead, onClose, onSave }: LeadDrawerProps) {
+  const { linkedinStatuses, setLinkedInStatus } = useWorkspace();
   const [status, setStatus] = useState<LeadStatus>(lead.status);
   const [nextFollowupDate, setNextFollowupDate] = useState(
     lead.nextFollowupDate ?? ''
@@ -27,6 +34,23 @@ export function LeadDrawer({ lead, onClose, onSave }: LeadDrawerProps) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
+
+  const liRecord = linkedinStatuses[lead.id];
+  const liStatus = getEffectiveLinkedInStatus(lead, liRecord);
+
+  const handleLinkedInStatusChange = async (next: LinkedInConnectionStatus) => {
+    setError(null);
+    const res = await setLinkedInStatus(lead.id, next);
+    if (res.error) {
+      setError(res.error);
+      return;
+    }
+    if (next === 'accepted' && status === 'queued') {
+      setStatus('connected');
+    } else if (next !== 'accepted' && status === 'connected') {
+      setStatus('queued');
+    }
+  };
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -99,20 +123,50 @@ export function LeadDrawer({ lead, onClose, onSave }: LeadDrawerProps) {
             </div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-zinc-500">LinkedIn</span>
-              {lead.linkedinUrl ? (
+              <div className="flex items-center gap-2.5">
+                {lead.linkedinUrl ? (
+                  <a
+                    href={ensureHttps(lead.linkedinUrl)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-sky-700 hover:underline"
+                  >
+                    <Link2 className="w-3 h-3" />
+                    <span>Open Profile</span>
+                    <ExternalLink className="w-2.5 h-2.5" />
+                  </a>
+                ) : (
+                  <span className="text-zinc-400">—</span>
+                )}
                 <a
-                  href={ensureHttps(lead.linkedinUrl)}
+                  href={LINKEDIN_SENT_INVITATIONS_URL}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-sky-700 hover:underline"
+                  className="inline-flex items-center gap-1 text-zinc-600 hover:text-zinc-900 hover:underline"
                 >
-                  <Link2 className="w-3 h-3" />
-                  <span>Open Profile</span>
+                  <span>Sent Invites</span>
                   <ExternalLink className="w-2.5 h-2.5" />
                 </a>
-              ) : (
-                <span className="text-zinc-400">—</span>
-              )}
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-zinc-500">Connection Request</span>
+              <select
+                aria-label="LinkedIn connection request status"
+                value={liStatus}
+                onChange={(e) =>
+                  void handleLinkedInStatusChange(
+                    e.target.value as LinkedInConnectionStatus
+                  )
+                }
+                className="px-2 py-1 text-[11px] font-medium bg-white border border-zinc-200 rounded focus:outline-none focus:border-zinc-400"
+              >
+                {LINKEDIN_CONNECTION_STATUS_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
             </div>
             <div className="pt-1.5 mt-1.5 border-t border-zinc-200/70 grid grid-cols-3 gap-2 text-[11px] tabular-nums">
               <div>

@@ -20,6 +20,10 @@ import { StatusBadge } from '../components/StatusBadges';
 import { useAuth } from '../context/authStore';
 import { useWorkspace } from '../context/workspaceStore';
 import { addDaysToLocalDate, getLocalDateString } from '../lib/dateUtils';
+import {
+  getEffectiveLinkedInStatus,
+  type LinkedInConnectionStatus,
+} from '../lib/linkedinConnections';
 import type { Lead } from '../types/outbound';
 
 type QueueTab = 'touch1' | 'touch2' | 'touch3';
@@ -126,6 +130,8 @@ export function DailyQueuePage() {
     cadence,
     touchTemplates,
     zohoRegion,
+    linkedinStatuses,
+    setLinkedInStatus,
     leads,
     leadsLoading,
     updateLead,
@@ -401,6 +407,16 @@ export function DailyQueuePage() {
               .join(' @ ');
             const isOverdue =
               Boolean(lead.nextFollowupDate) && lead.nextFollowupDate! < today;
+            const liStatus = getEffectiveLinkedInStatus(
+              lead,
+              linkedinStatuses[lead.id]
+            );
+            const nextLiStatus: LinkedInConnectionStatus =
+              liStatus === 'not_sent'
+                ? 'pending'
+                : liStatus === 'pending'
+                  ? 'accepted'
+                  : 'not_sent';
 
             return (
               <div
@@ -418,6 +434,29 @@ export function DailyQueuePage() {
                       </span>
                     )}
                     <StatusBadge status={lead.status} />
+                    {(lead.linkedinUrl || liStatus !== 'not_sent') && (
+                      <button
+                        type="button"
+                        onClick={() => void setLinkedInStatus(lead.id, nextLiStatus)}
+                        title="Click to cycle LinkedIn invite status (Not Sent -> Pending -> Accepted)"
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium rounded border transition-colors ${
+                          liStatus === 'accepted'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100/70'
+                            : liStatus === 'pending'
+                              ? 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100/70'
+                              : 'bg-white text-zinc-500 border-zinc-200 hover:bg-zinc-50'
+                        }`}
+                      >
+                        <Link2 className="w-2.5 h-2.5" />
+                        <span>
+                          {liStatus === 'accepted'
+                            ? 'LI Accepted'
+                            : liStatus === 'pending'
+                              ? 'LI Pending'
+                              : 'LI Not Sent'}
+                        </span>
+                      </button>
+                    )}
                     <span className="text-[11px] px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-600 truncate max-w-[200px]">
                       {lead.cohortName}
                     </span>
