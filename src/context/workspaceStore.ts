@@ -1,4 +1,9 @@
 import { createContext, useContext } from 'react';
+import type { TouchTemplates, ZohoRegion } from '../lib/emailTemplates';
+import type {
+  LinkedInConnectionRecord,
+  LinkedInConnectionStatus,
+} from '../lib/linkedinConnections';
 import type { Cohort, Lead, LeadStatus, Workspace } from '../types/outbound';
 
 export interface CreateWorkspaceResult {
@@ -66,6 +71,21 @@ export interface WorkspaceContextValue {
   ) => Promise<void>;
   cadence: CadenceSettings;
   updateCadence: (workspaceId: string, next: CadenceSettings) => void;
+  touchTemplates: TouchTemplates;
+  updateTouchTemplates: (workspaceId: string, next: TouchTemplates) => void;
+  zohoRegion: ZohoRegion;
+  updateZohoRegion: (workspaceId: string, region: ZohoRegion) => void;
+  linkedinStatuses: Record<string, LinkedInConnectionRecord>;
+  setLinkedInStatus: (
+    leadId: string,
+    status: LinkedInConnectionStatus,
+    options?: { connectedOn?: string }
+  ) => Promise<{ error: string | null }>;
+  bulkSetLinkedInStatus: (
+    leadIds: string[],
+    status: LinkedInConnectionStatus,
+    options?: { connectedOnByLeadId?: Record<string, string> }
+  ) => Promise<{ error: string | null }>;
   createCohort: (
     name: string,
     targetDescription?: string

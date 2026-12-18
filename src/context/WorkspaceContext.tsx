@@ -15,6 +15,15 @@ import {
   INITIAL_LEADS,
   INITIAL_WORKSPACES,
 } from '../lib/mockData';
+import {
+  DEFAULT_TOUCH_TEMPLATES,
+  type TouchTemplates,
+  type ZohoRegion,
+} from '../lib/emailTemplates';
+import type {
+  LinkedInConnectionRecord,
+  LinkedInConnectionStatus,
+} from '../lib/linkedinConnections';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type { CohortRow, LeadRow, LeadUpdate, WorkspaceRow } from '../types/database';
 import type { Cohort, Lead, Workspace } from '../types/outbound';
@@ -31,10 +40,71 @@ import {
 const ACTIVE_WORKSPACE_KEY_PREFIX = 'sprintpulse_active_workspace_';
 const DEMO_WORKSPACES_KEY_PREFIX = 'sprintpulse_demo_workspaces_';
 const CADENCE_KEY_PREFIX = 'sprintpulse_cadence_';
+const TEMPLATES_KEY_PREFIX = 'sprintpulse_touch_templates_';
+const ZOHO_REGION_KEY_PREFIX = 'sprintpulse_zoho_region_';
+const LI_STATUS_KEY_PREFIX = 'sprintpulse_li_status_';
 const DEFAULT_CADENCE: CadenceSettings = {
   touch1ToTouch2Days: 3,
   touch2ToTouch3Days: 4,
 };
+
+function readTouchTemplates(workspaceId: string | null): TouchTemplates {
+  if (!workspaceId) return DEFAULT_TOUCH_TEMPLATES;
+  try {
+    const raw = localStorage.getItem(`${TEMPLATES_KEY_PREFIX}${workspaceId}`);
+    if (!raw) return DEFAULT_TOUCH_TEMPLATES;
+    const parsed = JSON.parse(raw) as Partial<TouchTemplates>;
+    return {
+      touch1: {
+        subject: parsed.touch1?.subject ?? DEFAULT_TOUCH_TEMPLATES.touch1.subject,
+        body: parsed.touch1?.body ?? DEFAULT_TOUCH_TEMPLATES.touch1.body,
+      },
+      touch2: {
+        subject: parsed.touch2?.subject ?? DEFAULT_TOUCH_TEMPLATES.touch2.subject,
+        body: parsed.touch2?.body ?? DEFAULT_TOUCH_TEMPLATES.touch2.body,
+      },
+      touch3: {
+        subject: parsed.touch3?.subject ?? DEFAULT_TOUCH_TEMPLATES.touch3.subject,
+        body: parsed.touch3?.body ?? DEFAULT_TOUCH_TEMPLATES.touch3.body,
+      },
+    };
+  } catch {
+    return DEFAULT_TOUCH_TEMPLATES;
+  }
+}
+
+function readZohoRegion(workspaceId: string | null): ZohoRegion {
+  if (!workspaceId) return 'com';
+  try {
+    const raw = localStorage.getItem(`${ZOHO_REGION_KEY_PREFIX}${workspaceId}`);
+    if (
+      raw === 'com' ||
+      raw === 'in' ||
+      raw === 'eu' ||
+      raw === 'com.au' ||
+      raw === 'uk' ||
+      raw === 'jp'
+    ) {
+      return raw;
+    }
+    return 'com';
+  } catch {
+    return 'com';
+  }
+}
+
+function readLinkedInStatuses(
+  workspaceId: string | null
+): Record<string, LinkedInConnectionRecord> {
+  if (!workspaceId) return {};
+  try {
+    const raw = localStorage.getItem(`${LI_STATUS_KEY_PREFIX}${workspaceId}`);
+    if (!raw) return {};
+    return JSON.parse(raw) as Record<string, LinkedInConnectionRecord>;
+  } catch {
+    return {};
+  }
+}
 
 function readCadence(workspaceId: string | null): CadenceSettings {
   if (!workspaceId) return DEFAULT_CADENCE;
@@ -1012,6 +1082,127 @@ function WorkspaceProviderInner({
     []
   );
 
+  const [templatesTick, setTemplatesTick] = useState(0);
+  const touchTemplates = useMemo<TouchTemplates>(() => {
+    void templatesTick;
+    return readTouchTemplates(rawActiveWorkspace?.id ?? null);
+  }, [rawActiveWorkspace?.id, templatesTick]);
+
+  const updateTouchTemplates = useCallback(
+    (workspaceId: string, next: TouchTemplates) => {
+      try {
+        localStorage.setItem(
+          `${TEMPLATES_KEY_PREFIX}${workspaceId}`,
+          JSON.stringify(next)
+        );
+      } catch {
+        // Ignore storage write failures
+      }
+      setTemplatesTick((t) => t + 1);
+    },
+    []
+  );
+
+  const [zohoRegionTick, setZohoRegionTick] = useState(0);
+  const zohoRegion = useMemo<ZohoRegion>(() => {
+    void zohoRegionTick;
+    return readZohoRegion(rawActiveWorkspace?.id ?? null);
+  }, [rawActiveWorkspace?.id, zohoRegionTick]);
+
+  const updateZohoRegion = useCallback(
+    (workspaceId: string, region: ZohoRegion) => {
+      try {
+        localStorage.setItem(`${ZOHO_REGION_KEY_PREFIX}${workspaceId}`, region);
+      } catch {
+        // Ignore storage write failures
+      }
+      setZohoRegionTick((t) => t + 1);
+    },
+    []
+  );
+
+  const [linkedinTick, setLinkedinTick] = useState(0);
+  const linkedinStatuses = useMemo<Record<string, LinkedInConnectionRecord>>(() => {
+    void linkedinTick;
+    return readLinkedInStatuses(rawActiveWorkspace?.id ?? null);
+  }, [rawActiveWorkspace?.id, linkedinTick]);
+
+  const bulkSetLinkedInStatus = useCallback(
+    async (
+      leadIds: string[],
+      status: LinkedInConnectionStatus,
+      options?: { connectedOnByLeadId?: Record<string, string> }
+    ): Promise<{ error: string | null }> => {
+      if (!rawActiveWorkspace || leadIds.length === 0) {
+        return { error: null };
+      }
+
+      const workspaceId = rawActiveWorkspace.id;
+      const currentMap = readLinkedInStatuses(workspaceId);
+      const nextMap: Record<string, LinkedInConnectionRecord> = { ...currentMap };
+      const nowIso = new Date().toISOString();
+
+      for (const leadId of leadIds) {
+        if (status === 'not_sent') {
+          delete nextMap[leadId];
+        } else {
+          nextMap[leadId] = {
+            status,
+            updatedAt: nowIso,
+            connectedOn:
+              options?.connectedOnByLeadId?.[leadId] ??
+              currentMap[leadId]?.connectedOn,
+          };
+        }
+      }
+
+      try {
+        localStorage.setItem(
+          `${LI_STATUS_KEY_PREFIX}${workspaceId}`,
+          JSON.stringify(nextMap)
+        );
+      } catch {
+        // Ignore storage write failures
+      }
+      setLinkedinTick((t) => t + 1);
+
+      const idSet = new Set(leadIds);
+      if (status === 'accepted') {
+        const toPromote = leads
+          .filter((l) => idSet.has(l.id) && l.status === 'queued')
+          .map((l) => l.id);
+        if (toPromote.length > 0) {
+          return bulkUpdateLeads(toPromote, { status: 'connected' });
+        }
+      } else {
+        const toDemote = leads
+          .filter((l) => idSet.has(l.id) && l.status === 'connected')
+          .map((l) => l.id);
+        if (toDemote.length > 0) {
+          return bulkUpdateLeads(toDemote, { status: 'queued' });
+        }
+      }
+
+      return { error: null };
+    },
+    [rawActiveWorkspace, leads, bulkUpdateLeads]
+  );
+
+  const setLinkedInStatus = useCallback(
+    async (
+      leadId: string,
+      status: LinkedInConnectionStatus,
+      options?: { connectedOn?: string }
+    ): Promise<{ error: string | null }> => {
+      return bulkSetLinkedInStatus([leadId], status, {
+        connectedOnByLeadId: options?.connectedOn
+          ? { [leadId]: options.connectedOn }
+          : undefined,
+      });
+    },
+    [bulkSetLinkedInStatus]
+  );
+
   const loadAllWorkspacesData = useCallback(async () => {
     if (!isSupabaseConfigured || !supabase || !user) return;
 
@@ -1078,6 +1269,13 @@ function WorkspaceProviderInner({
         updateWorkspaceCap,
         cadence,
         updateCadence,
+        touchTemplates,
+        updateTouchTemplates,
+        zohoRegion,
+        updateZohoRegion,
+        linkedinStatuses,
+        setLinkedInStatus,
+        bulkSetLinkedInStatus,
         createCohort,
         renameCohort,
         deleteCohort,

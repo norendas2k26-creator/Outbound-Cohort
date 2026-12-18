@@ -5,9 +5,18 @@ import {
   ExternalLink,
   Loader2,
   Mail,
+  RotateCcw,
 } from 'lucide-react';
 import { useAuth } from '../context/authStore';
 import { useWorkspace, type CadenceSettings } from '../context/workspaceStore';
+import {
+  DEFAULT_TOUCH_TEMPLATES,
+  TEMPLATE_VARIABLES,
+  ZOHO_REGION_OPTIONS,
+  type TouchStep,
+  type TouchTemplates,
+  type ZohoRegion,
+} from '../lib/emailTemplates';
 import { isSupabaseConfigured } from '../lib/supabase';
 import type { Workspace } from '../types/outbound';
 
@@ -226,13 +235,212 @@ function CadenceForm({
   );
 }
 
+function TouchTemplatesForm({
+  workspaceId,
+  templates,
+  zohoRegion,
+  onSaveTemplates,
+  onSaveRegion,
+}: {
+  workspaceId: string;
+  templates: TouchTemplates;
+  zohoRegion: ZohoRegion;
+  onSaveTemplates: (workspaceId: string, next: TouchTemplates) => void;
+  onSaveRegion: (workspaceId: string, region: ZohoRegion) => void;
+}) {
+  const [activeTouch, setActiveTouch] = useState<TouchStep>('touch1');
+  const [draft, setDraft] = useState<TouchTemplates>(templates);
+  const [region, setRegion] = useState<ZohoRegion>(zohoRegion);
+  const [saved, setSaved] = useState(false);
+
+  const current = draft[activeTouch];
+
+  const handleFieldChange = (field: 'subject' | 'body', value: string) => {
+    setDraft((prev) => ({
+      ...prev,
+      [activeTouch]: {
+        ...prev[activeTouch],
+        [field]: value,
+      },
+    }));
+  };
+
+  const handleInsertVariable = (token: string) => {
+    setDraft((prev) => ({
+      ...prev,
+      [activeTouch]: {
+        ...prev[activeTouch],
+        body: prev[activeTouch].body
+          ? `${prev[activeTouch].body}${prev[activeTouch].body.endsWith(' ') || prev[activeTouch].body.endsWith('\n') ? '' : ' '}${token}`
+          : token,
+      },
+    }));
+  };
+
+  const handleReset = () => {
+    setDraft(DEFAULT_TOUCH_TEMPLATES);
+  };
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    onSaveTemplates(workspaceId, draft);
+    onSaveRegion(workspaceId, region);
+    setSaved(true);
+    setTimeout(() => setSaved(false), 1800);
+  };
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="bg-white border border-zinc-200 rounded-lg p-4 space-y-4"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 className="text-[13px] font-semibold text-zinc-900">
+            Touch 1–3 Email Templates &amp; Zoho Mail
+          </h3>
+          <p className="text-[11px] text-zinc-500">
+            Customize templates used by the Daily Queue composer and select your
+            Zoho Webmail region.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleReset}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-zinc-200 bg-white hover:bg-zinc-50 text-[11px] font-medium text-zinc-600"
+        >
+          <RotateCcw className="w-3 h-3" />
+          <span>Reset Defaults</span>
+        </button>
+      </div>
+
+      <div className="max-w-xs">
+        <label
+          htmlFor="zoho-region"
+          className="block text-[11px] font-medium text-zinc-600 mb-1"
+        >
+          Zoho Mail Region
+        </label>
+        <select
+          id="zoho-region"
+          value={region}
+          onChange={(e) => setRegion(e.target.value as ZohoRegion)}
+          className="w-full px-2.5 py-1.5 text-[12px] bg-white border border-zinc-200 rounded-md focus:outline-none focus:border-zinc-400"
+        >
+          {ZOHO_REGION_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="flex items-center gap-1 border-b border-zinc-200">
+        {(
+          [
+            { id: 'touch1', label: 'Touch 1' },
+            { id: 'touch2', label: 'Touch 2' },
+            { id: 'touch3', label: 'Touch 3' },
+          ] as const
+        ).map((tab) => {
+          const selected = activeTouch === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTouch(tab.id)}
+              className={`px-3 py-1.5 text-[12px] font-medium border-b-2 -mb-px transition-colors ${
+                selected
+                  ? 'border-zinc-900 text-zinc-900'
+                  : 'border-transparent text-zinc-500 hover:text-zinc-800'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="space-y-3">
+        <div>
+          <label
+            htmlFor="template-subject"
+            className="block text-[11px] font-medium text-zinc-600 mb-1"
+          >
+            Subject
+          </label>
+          <input
+            id="template-subject"
+            type="text"
+            required
+            value={current.subject}
+            onChange={(e) => handleFieldChange('subject', e.target.value)}
+            className="w-full px-2.5 py-1.5 text-[12px] bg-white border border-zinc-200 rounded-md text-zinc-900 focus:outline-none focus:border-zinc-400"
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="template-body"
+            className="block text-[11px] font-medium text-zinc-600 mb-1"
+          >
+            Body
+          </label>
+          <textarea
+            id="template-body"
+            rows={6}
+            required
+            value={current.body}
+            onChange={(e) => handleFieldChange('body', e.target.value)}
+            className="w-full px-2.5 py-2 text-[12px] bg-white border border-zinc-200 rounded-md text-zinc-900 leading-relaxed focus:outline-none focus:border-zinc-400"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] text-zinc-500 mr-1">Insert variable:</span>
+          {TEMPLATE_VARIABLES.map((v) => (
+            <button
+              key={v.token}
+              type="button"
+              title={v.description}
+              onClick={() => handleInsertVariable(v.token)}
+              className="px-2 py-0.5 rounded bg-zinc-100 hover:bg-zinc-200/80 text-[11px] font-mono text-zinc-700 transition-colors"
+            >
+              {v.token}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="pt-2 border-t border-zinc-100 flex items-center justify-end gap-3">
+        {saved && (
+          <span className="text-[11px] text-emerald-700 font-medium">
+            Templates saved
+          </span>
+        )}
+        <button
+          type="submit"
+          className="px-3 py-1.5 rounded-md bg-zinc-900 hover:bg-zinc-800 text-white text-[12px] font-medium"
+        >
+          Save Templates
+        </button>
+      </div>
+    </form>
+  );
+}
+
 export function SettingsPage() {
   const { profile } = useAuth();
   const {
     activeWorkspace,
     cadence,
+    touchTemplates,
+    zohoRegion,
     updateWorkspace,
     updateCadence,
+    updateTouchTemplates,
+    updateZohoRegion,
   } = useWorkspace();
   const [nowSnapshot] = useState(() => Date.now());
 
@@ -287,6 +495,15 @@ export function SettingsPage() {
         workspaceId={activeWorkspace.id}
         cadence={cadence}
         onSave={updateCadence}
+      />
+
+      <TouchTemplatesForm
+        key={`templates-${activeWorkspace.id}`}
+        workspaceId={activeWorkspace.id}
+        templates={touchTemplates}
+        zohoRegion={zohoRegion}
+        onSaveTemplates={updateTouchTemplates}
+        onSaveRegion={updateZohoRegion}
       />
 
       {/* Billing Card */}

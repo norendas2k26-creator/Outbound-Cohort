@@ -12,6 +12,7 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  Download,
   FileSpreadsheet,
   Loader2,
   Plus,
@@ -19,6 +20,12 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/authStore';
 import { useWorkspace } from '../context/workspaceStore';
+import {
+  downloadSampleCsv,
+  downloadSampleExcel,
+  SAMPLE_IMPORT_COLUMNS,
+  SAMPLE_IMPORT_ROWS,
+} from '../lib/sampleImportFiles';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type { LeadInsert, LeadRow } from '../types/database';
 import type { Cohort, Lead } from '../types/outbound';
@@ -667,47 +674,121 @@ export function ImportCsv() {
         </div>
       )}
 
-      {/* Dropzone when no CSV loaded yet */}
+      {/* Dropzone & sample templates when no CSV loaded yet */}
       {!csvData && (
-        <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            setIsDragging(true);
-          }}
-          onDragLeave={() => setIsDragging(false)}
-          onDrop={handleDrop}
-          onClick={() => fileInputRef.current?.click()}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
+        <div className="space-y-4">
+          <div
+            onDragOver={(e) => {
               e.preventDefault();
-              fileInputRef.current?.click();
-            }
-          }}
-          className={`bg-white border border-dashed rounded-lg p-10 text-center cursor-pointer transition-colors ${
-            isDragging
-              ? 'border-zinc-900 bg-zinc-50'
-              : 'border-zinc-300 hover:border-zinc-400'
-          }`}
-        >
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".csv,text/csv"
-            onChange={handleFileChange}
-            className="sr-only"
-          />
-          <div className="inline-flex flex-col items-center gap-2">
-            <div className="w-10 h-10 rounded-md bg-zinc-100 border border-zinc-200 flex items-center justify-center text-zinc-700">
-              <Upload className="w-4 h-4" />
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={handleDrop}
+            onClick={() => fileInputRef.current?.click()}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                fileInputRef.current?.click();
+              }
+            }}
+            className={`bg-white border border-dashed rounded-lg p-10 text-center cursor-pointer transition-colors ${
+              isDragging
+                ? 'border-zinc-900 bg-zinc-50'
+                : 'border-zinc-300 hover:border-zinc-400'
+            }`}
+          >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".csv,text/csv"
+              onChange={handleFileChange}
+              className="sr-only"
+            />
+            <div className="inline-flex flex-col items-center gap-2">
+              <div className="w-10 h-10 rounded-md bg-zinc-100 border border-zinc-200 flex items-center justify-center text-zinc-700">
+                <Upload className="w-4 h-4" />
+              </div>
+              <div className="text-[13px] font-medium text-zinc-900">
+                Drop your Google Sheets .csv export here, or click to browse
+              </div>
+              <div className="text-[11px] text-zinc-500">
+                Only .csv files accepted · Headers auto-matched to SprintPulse
+                fields
+              </div>
             </div>
-            <div className="text-[13px] font-medium text-zinc-900">
-              Drop your Google Sheets .csv export here, or click to browse
+          </div>
+
+          <div className="bg-white border border-zinc-200 rounded-lg overflow-hidden">
+            <div className="px-4 py-3 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-[13px] font-semibold text-zinc-900">
+                  Import Format &amp; Sample Files
+                </h3>
+                <p className="text-[11px] text-zinc-500">
+                  Download a template with the exact columns expected for
+                  import. If you edit the Excel file, export/save as{' '}
+                  <span className="font-mono text-zinc-700">.csv</span> before
+                  uploading.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={downloadSampleCsv}
+                  className="px-3 py-1.5 rounded-md border border-zinc-200 bg-white hover:bg-zinc-50 text-[12px] font-medium text-zinc-700 inline-flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5 text-zinc-500" />
+                  <span>Sample CSV (.csv)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={downloadSampleExcel}
+                  className="px-3 py-1.5 rounded-md border border-zinc-200 bg-white hover:bg-zinc-50 text-[12px] font-medium text-zinc-700 inline-flex items-center gap-1.5"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Sample Excel (.xlsx)</span>
+                </button>
+              </div>
             </div>
-            <div className="text-[11px] text-zinc-500">
-              Only .csv files accepted · Headers auto-matched to SprintPulse
-              fields
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-zinc-200 bg-zinc-50/70 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                    {SAMPLE_IMPORT_COLUMNS.map((col) => (
+                      <th
+                        key={col.header}
+                        title={col.description}
+                        className="py-2 px-3 whitespace-nowrap"
+                      >
+                        {col.header}
+                        {col.required && (
+                          <span className="text-rose-600 ml-0.5">*</span>
+                        )}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100 text-[12px] text-zinc-600">
+                  {SAMPLE_IMPORT_ROWS.slice(0, 2).map((row, idx) => (
+                    <tr key={idx} className="hover:bg-zinc-50/60">
+                      {row.map((cell, cellIdx) => (
+                        <td
+                          key={cellIdx}
+                          className={`py-2 px-3 whitespace-nowrap max-w-[210px] truncate ${
+                            cellIdx === 0 ? 'font-medium text-zinc-900' : ''
+                          }`}
+                        >
+                          {cell || '—'}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
         </div>

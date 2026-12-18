@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertCircle,
   Calendar,
@@ -9,11 +10,14 @@ import {
   Copy,
   ExternalLink,
   Link2,
+  Mail,
   MoreHorizontal,
   Send,
   Sparkles,
 } from 'lucide-react';
+import { SendTouchModal } from '../components/SendTouchModal';
 import { StatusBadge } from '../components/StatusBadges';
+import { useAuth } from '../context/authStore';
 import { useWorkspace } from '../context/workspaceStore';
 import { addDaysToLocalDate, getLocalDateString } from '../lib/dateUtils';
 import type { Lead } from '../types/outbound';
@@ -116,11 +120,20 @@ function OutcomeMenu({
 }
 
 export function DailyQueuePage() {
-  const { activeWorkspace, cadence, leads, leadsLoading, updateLead } =
-    useWorkspace();
+  const { profile, user } = useAuth();
+  const {
+    activeWorkspace,
+    cadence,
+    touchTemplates,
+    zohoRegion,
+    leads,
+    leadsLoading,
+    updateLead,
+  } = useWorkspace();
   const [activeTab, setActiveTab] = useState<QueueTab>('touch1');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [composingLead, setComposingLead] = useState<Lead | null>(null);
 
   const today = getLocalDateString();
 
@@ -181,36 +194,53 @@ export function DailyQueuePage() {
     }
   };
 
-  const handleMarkTouchSent = async (lead: Lead) => {
+  const handleMarkTouchSent = async (
+    lead: Lead,
+    updatedEmail?: string
+  ): Promise<boolean> => {
     setActionError(null);
     const nowIso = new Date().toISOString();
+    const emailPatch = updatedEmail ? { email: updatedEmail } : {};
 
     if (activeTab === 'touch1') {
       const { error } = await updateLead(lead.id, {
+        ...emailPatch,
         status: 'touch1_sent',
         touch1At: nowIso,
         nextFollowupDate: addDaysToLocalDate(cadence.touch1ToTouch2Days),
       });
-      if (error) setActionError(error);
-      return;
+      if (error) {
+        setActionError(error);
+        return false;
+      }
+      return true;
     }
 
     if (activeTab === 'touch2') {
       const { error } = await updateLead(lead.id, {
+        ...emailPatch,
         status: 'touch2_sent',
         touch2At: nowIso,
         nextFollowupDate: addDaysToLocalDate(cadence.touch2ToTouch3Days),
       });
-      if (error) setActionError(error);
-      return;
+      if (error) {
+        setActionError(error);
+        return false;
+      }
+      return true;
     }
 
     const { error } = await updateLead(lead.id, {
+      ...emailPatch,
       status: 'touch3_sent',
       touch3At: nowIso,
       nextFollowupDate: null,
     });
-    if (error) setActionError(error);
+    if (error) {
+      setActionError(error);
+      return false;
+    }
+    return true;
   };
 
   const handleOutcome = async (
@@ -324,8 +354,15 @@ export function DailyQueuePage() {
           })}
         </div>
 
-        <div className="text-[11px] text-zinc-400 tabular-nums hidden sm:block">
-          Due &le; {today}
+        <div className="flex items-center gap-3 text-[11px] text-zinc-400 tabular-nums hidden sm:flex">
+          <Link
+            to="/settings"
+            className="text-zinc-500 hover:text-zinc-900 underline underline-offset-2"
+          >
+            Edit Touch 1–3 Templates
+          </Link>
+          <span>·</span>
+          <span>Due &le; {today}</span>
         </div>
       </div>
 
@@ -443,6 +480,15 @@ export function DailyQueuePage() {
 
                   <button
                     type="button"
+                    onClick={() => setComposingLead(lead)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 text-[11px] font-medium transition-colors"
+                  >
+                    <Mail className="w-3 h-3 text-zinc-600" />
+                    <span>Compose</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => handleMarkTouchSent(lead)}
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-zinc-900 hover:bg-zinc-800 text-white text-[11px] font-medium transition-colors"
                   >
@@ -455,6 +501,22 @@ export function DailyQueuePage() {
           })
         )}
       </div>
+
+      {composingLead && (
+        <SendTouchModal
+          lead={composingLead}
+          touchStep={activeTab}
+          template={touchTemplates[activeTab]}
+          senderName={
+            profile?.full_name ||
+            (user?.user_metadata?.full_name as string | undefined) ||
+            activeWorkspace.name
+          }
+          zohoRegion={zohoRegion}
+          onClose={() => setComposingLead(null)}
+          onMarkSent={handleMarkTouchSent}
+        />
+      )}
     </div>
   );
 }
