@@ -222,6 +222,11 @@ function mapSupabaseLeadRow(row: LeadRow, cohortName: string): Lead {
     title: row.title ?? '',
     email: row.email ?? '',
     linkedinUrl: row.linkedin_url ?? '',
+    linkedinStatus:
+      row.status === 'connected'
+        ? 'accepted'
+        : (row.linkedin_status ?? 'not_sent'),
+    linkedinConnectedOn: row.linkedin_connected_on ?? null,
     signalNote: row.signal_note ?? '',
     status: row.status,
     touch1At: row.touch1_at,
@@ -562,6 +567,8 @@ export function ImportCsv() {
               title: item.title,
               email: item.email,
               linkedinUrl: item.linkedinUrl,
+              linkedinStatus: 'not_sent',
+              linkedinConnectedOn: null,
               signalNote: item.signalNote,
               status: 'queued',
               touch1At: null,

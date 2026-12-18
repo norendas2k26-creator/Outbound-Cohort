@@ -11,6 +11,20 @@ export type DbLeadStatus =
   | 'booked'
   | 'archived';
 
+export type DbLinkedInStatus = 'not_sent' | 'pending' | 'accepted';
+export type DbZohoRegion = 'com' | 'in' | 'eu' | 'com.au' | 'uk' | 'jp';
+
+export interface DbTouchTemplateItem {
+  subject: string;
+  body: string;
+}
+
+export interface DbTouchTemplatesJson {
+  touch1?: DbTouchTemplateItem;
+  touch2?: DbTouchTemplateItem;
+  touch3?: DbTouchTemplateItem;
+}
+
 export interface ProfileRow {
   id: string;
   email: string | null;
@@ -44,6 +58,10 @@ export interface WorkspaceRow {
   user_id: string;
   name: string;
   daily_send_cap: number;
+  cadence_t1_t2_days: number;
+  cadence_t2_t3_days: number;
+  touch_templates: DbTouchTemplatesJson | null;
+  zoho_region: DbZohoRegion;
   created_at: string;
   updated_at: string;
 }
@@ -53,6 +71,10 @@ export interface WorkspaceInsert {
   user_id: string;
   name: string;
   daily_send_cap?: number;
+  cadence_t1_t2_days?: number;
+  cadence_t2_t3_days?: number;
+  touch_templates?: DbTouchTemplatesJson | null;
+  zoho_region?: DbZohoRegion;
   created_at?: string;
   updated_at?: string;
 }
@@ -60,6 +82,10 @@ export interface WorkspaceInsert {
 export interface WorkspaceUpdate {
   name?: string;
   daily_send_cap?: number;
+  cadence_t1_t2_days?: number;
+  cadence_t2_t3_days?: number;
+  touch_templates?: DbTouchTemplatesJson | null;
+  zoho_region?: DbZohoRegion;
   updated_at?: string;
 }
 
@@ -100,6 +126,8 @@ export interface LeadRow {
   title: string | null;
   email: string | null;
   linkedin_url: string | null;
+  linkedin_status: DbLinkedInStatus;
+  linkedin_connected_on: string | null;
   signal_note: string | null;
   status: DbLeadStatus;
   touch1_at: string | null;
@@ -121,6 +149,8 @@ export interface LeadInsert {
   title?: string | null;
   email?: string | null;
   linkedin_url?: string | null;
+  linkedin_status?: DbLinkedInStatus;
+  linkedin_connected_on?: string | null;
   signal_note?: string | null;
   status?: DbLeadStatus;
   touch1_at?: string | null;
@@ -140,6 +170,8 @@ export interface LeadUpdate {
   title?: string | null;
   email?: string | null;
   linkedin_url?: string | null;
+  linkedin_status?: DbLinkedInStatus;
+  linkedin_connected_on?: string | null;
   signal_note?: string | null;
   status?: DbLeadStatus;
   touch1_at?: string | null;

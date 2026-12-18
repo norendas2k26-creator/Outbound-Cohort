@@ -50,26 +50,32 @@ const DEFAULT_CADENCE: CadenceSettings = {
   touch2ToTouch3Days: 4,
 };
 
+function normalizeTemplates(
+  raw: Partial<TouchTemplates> | null | undefined
+): TouchTemplates {
+  if (!raw) return DEFAULT_TOUCH_TEMPLATES;
+  return {
+    touch1: {
+      subject: raw.touch1?.subject ?? DEFAULT_TOUCH_TEMPLATES.touch1.subject,
+      body: raw.touch1?.body ?? DEFAULT_TOUCH_TEMPLATES.touch1.body,
+    },
+    touch2: {
+      subject: raw.touch2?.subject ?? DEFAULT_TOUCH_TEMPLATES.touch2.subject,
+      body: raw.touch2?.body ?? DEFAULT_TOUCH_TEMPLATES.touch2.body,
+    },
+    touch3: {
+      subject: raw.touch3?.subject ?? DEFAULT_TOUCH_TEMPLATES.touch3.subject,
+      body: raw.touch3?.body ?? DEFAULT_TOUCH_TEMPLATES.touch3.body,
+    },
+  };
+}
+
 function readTouchTemplates(workspaceId: string | null): TouchTemplates {
   if (!workspaceId) return DEFAULT_TOUCH_TEMPLATES;
   try {
     const raw = localStorage.getItem(`${TEMPLATES_KEY_PREFIX}${workspaceId}`);
     if (!raw) return DEFAULT_TOUCH_TEMPLATES;
-    const parsed = JSON.parse(raw) as Partial<TouchTemplates>;
-    return {
-      touch1: {
-        subject: parsed.touch1?.subject ?? DEFAULT_TOUCH_TEMPLATES.touch1.subject,
-        body: parsed.touch1?.body ?? DEFAULT_TOUCH_TEMPLATES.touch1.body,
-      },
-      touch2: {
-        subject: parsed.touch2?.subject ?? DEFAULT_TOUCH_TEMPLATES.touch2.subject,
-        body: parsed.touch2?.body ?? DEFAULT_TOUCH_TEMPLATES.touch2.body,
-      },
-      touch3: {
-        subject: parsed.touch3?.subject ?? DEFAULT_TOUCH_TEMPLATES.touch3.subject,
-        body: parsed.touch3?.body ?? DEFAULT_TOUCH_TEMPLATES.touch3.body,
-      },
-    };
+    return normalizeTemplates(JSON.parse(raw) as Partial<TouchTemplates>);
   } catch {
     return DEFAULT_TOUCH_TEMPLATES;
   }
@@ -150,6 +156,10 @@ function mapRowToWorkspace(
     sentToday: 0,
     senderEmail: userEmail || 'outbound@workspace.local',
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+    cadenceT1T2Days: row.cadence_t1_t2_days,
+    cadenceT2T3Days: row.cadence_t2_t3_days,
+    touchTemplates: normalizeTemplates(row.touch_templates),
+    zohoRegion: row.zoho_region,
   };
 }
 
@@ -167,6 +177,11 @@ function mapLeadRow(row: LeadRow, cohortNameById: Map<string, string>): Lead {
     title: row.title ?? '',
     email: row.email ?? '',
     linkedinUrl: row.linkedin_url ?? '',
+    linkedinStatus:
+      row.status === 'connected'
+        ? 'accepted'
+        : (row.linkedin_status ?? 'not_sent'),
+    linkedinConnectedOn: row.linkedin_connected_on ?? null,
     signalNote: row.signal_note ?? '',
     status: row.status,
     touch1At: row.touch1_at,
@@ -187,6 +202,12 @@ function toLeadUpdatePayload(patch: LeadPatch): LeadUpdate {
   if (patch.email !== undefined) dbPatch.email = patch.email || null;
   if (patch.linkedinUrl !== undefined) {
     dbPatch.linkedin_url = patch.linkedinUrl || null;
+  }
+  if (patch.linkedinStatus !== undefined) {
+    dbPatch.linkedin_status = patch.linkedinStatus;
+  }
+  if (patch.linkedinConnectedOn !== undefined) {
+    dbPatch.linkedin_connected_on = patch.linkedinConnectedOn;
   }
   if (patch.signalNote !== undefined) {
     dbPatch.signal_note = patch.signalNote || null;
@@ -965,6 +986,8 @@ function WorkspaceProviderInner({
           title: input.title?.trim() ?? '',
           email: input.email?.trim() ?? '',
           linkedinUrl: input.linkedinUrl?.trim() ?? '',
+          linkedinStatus: status === 'connected' ? 'accepted' : 'not_sent',
+          linkedinConnectedOn: null,
           signalNote: input.signalNote?.trim() ?? '',
           status,
           touch1At: null,
@@ -1018,16 +1041,24 @@ function WorkspaceProviderInner({
         return { error: 'Lead not found.' };
       }
 
+      const effectivePatch: LeadPatch = { ...patch };
+      if (
+        effectivePatch.status === 'connected' &&
+        effectivePatch.linkedinStatus === undefined
+      ) {
+        effectivePatch.linkedinStatus = 'accepted';
+      }
+
       setAllLeads((prev) =>
         prev.map((lead) =>
           lead.id === leadId
-            ? applyLeadPatch(lead, patch, cohortNameById)
+            ? applyLeadPatch(lead, effectivePatch, cohortNameById)
             : lead
         )
       );
 
       if (isSupabaseConfigured && supabase && user) {
-        const dbPatch = toLeadUpdatePayload(patch);
+        const dbPatch = toLeadUpdatePayload(effectivePatch);
         const { error: updateError } = await supabase
           .from('leads')
           .update(dbPatch)
@@ -1182,8 +1213,18 @@ function WorkspaceProviderInner({
   const [cadenceTick, setCadenceTick] = useState(0);
   const cadence = useMemo<CadenceSettings>(() => {
     void cadenceTick;
+    if (
+      isSupabaseConfigured &&
+      rawActiveWorkspace?.cadenceT1T2Days !== undefined &&
+      rawActiveWorkspace?.cadenceT2T3Days !== undefined
+    ) {
+      return {
+        touch1ToTouch2Days: rawActiveWorkspace.cadenceT1T2Days,
+        touch2ToTouch3Days: rawActiveWorkspace.cadenceT2T3Days,
+      };
+    }
     return readCadence(rawActiveWorkspace?.id ?? null);
-  }, [rawActiveWorkspace?.id, cadenceTick]);
+  }, [rawActiveWorkspace, cadenceTick]);
 
   const updateCadence = useCallback(
     (workspaceId: string, next: CadenceSettings) => {
@@ -1199,16 +1240,40 @@ function WorkspaceProviderInner({
       } catch {
         // Ignore storage write failures
       }
+      setWorkspaces((prev) =>
+        prev.map((ws) =>
+          ws.id === workspaceId
+            ? {
+                ...ws,
+                cadenceT1T2Days: normalized.touch1ToTouch2Days,
+                cadenceT2T3Days: normalized.touch2ToTouch3Days,
+              }
+            : ws
+        )
+      );
+      if (isSupabaseConfigured && supabase && user) {
+        void supabase
+          .from('workspaces')
+          .update({
+            cadence_t1_t2_days: normalized.touch1ToTouch2Days,
+            cadence_t2_t3_days: normalized.touch2ToTouch3Days,
+          })
+          .eq('id', workspaceId)
+          .eq('user_id', user.id);
+      }
       setCadenceTick((t) => t + 1);
     },
-    []
+    [user]
   );
 
   const [templatesTick, setTemplatesTick] = useState(0);
   const touchTemplates = useMemo<TouchTemplates>(() => {
     void templatesTick;
+    if (isSupabaseConfigured && rawActiveWorkspace?.touchTemplates) {
+      return rawActiveWorkspace.touchTemplates;
+    }
     return readTouchTemplates(rawActiveWorkspace?.id ?? null);
-  }, [rawActiveWorkspace?.id, templatesTick]);
+  }, [rawActiveWorkspace, templatesTick]);
 
   const updateTouchTemplates = useCallback(
     (workspaceId: string, next: TouchTemplates) => {
@@ -1220,16 +1285,31 @@ function WorkspaceProviderInner({
       } catch {
         // Ignore storage write failures
       }
+      setWorkspaces((prev) =>
+        prev.map((ws) =>
+          ws.id === workspaceId ? { ...ws, touchTemplates: next } : ws
+        )
+      );
+      if (isSupabaseConfigured && supabase && user) {
+        void supabase
+          .from('workspaces')
+          .update({ touch_templates: next })
+          .eq('id', workspaceId)
+          .eq('user_id', user.id);
+      }
       setTemplatesTick((t) => t + 1);
     },
-    []
+    [user]
   );
 
   const [zohoRegionTick, setZohoRegionTick] = useState(0);
   const zohoRegion = useMemo<ZohoRegion>(() => {
     void zohoRegionTick;
+    if (isSupabaseConfigured && rawActiveWorkspace?.zohoRegion) {
+      return rawActiveWorkspace.zohoRegion;
+    }
     return readZohoRegion(rawActiveWorkspace?.id ?? null);
-  }, [rawActiveWorkspace?.id, zohoRegionTick]);
+  }, [rawActiveWorkspace, zohoRegionTick]);
 
   const updateZohoRegion = useCallback(
     (workspaceId: string, region: ZohoRegion) => {
@@ -1238,16 +1318,45 @@ function WorkspaceProviderInner({
       } catch {
         // Ignore storage write failures
       }
+      setWorkspaces((prev) =>
+        prev.map((ws) =>
+          ws.id === workspaceId ? { ...ws, zohoRegion: region } : ws
+        )
+      );
+      if (isSupabaseConfigured && supabase && user) {
+        void supabase
+          .from('workspaces')
+          .update({ zoho_region: region })
+          .eq('id', workspaceId)
+          .eq('user_id', user.id);
+      }
       setZohoRegionTick((t) => t + 1);
     },
-    []
+    [user]
   );
 
   const [linkedinTick, setLinkedinTick] = useState(0);
   const linkedinStatuses = useMemo<Record<string, LinkedInConnectionRecord>>(() => {
     void linkedinTick;
-    return readLinkedInStatuses(rawActiveWorkspace?.id ?? null);
-  }, [rawActiveWorkspace?.id, linkedinTick]);
+    const fallbackMap = readLinkedInStatuses(rawActiveWorkspace?.id ?? null);
+    const merged: Record<string, LinkedInConnectionRecord> = { ...fallbackMap };
+    for (const lead of leads) {
+      if (lead.status === 'connected') {
+        merged[lead.id] = {
+          status: 'accepted',
+          updatedAt: lead.createdAt,
+          connectedOn: lead.linkedinConnectedOn ?? undefined,
+        };
+      } else if (lead.linkedinStatus) {
+        merged[lead.id] = {
+          status: lead.linkedinStatus,
+          updatedAt: lead.createdAt,
+          connectedOn: lead.linkedinConnectedOn ?? undefined,
+        };
+      }
+    }
+    return merged;
+  }, [rawActiveWorkspace?.id, leads, linkedinTick]);
 
   const bulkSetLinkedInStatus = useCallback(
     async (
@@ -1289,25 +1398,99 @@ function WorkspaceProviderInner({
       setLinkedinTick((t) => t + 1);
 
       const idSet = new Set(leadIds);
-      if (status === 'accepted') {
-        const toPromote = leads
-          .filter((l) => idSet.has(l.id) && l.status === 'queued')
+      const snapshot = allLeads;
+
+      setAllLeads((prev) =>
+        prev.map((lead) => {
+          if (!idSet.has(lead.id)) return lead;
+          const nextLeadStatus =
+            status === 'accepted' && lead.status === 'queued'
+              ? 'connected'
+              : status !== 'accepted' && lead.status === 'connected'
+                ? 'queued'
+                : lead.status;
+          const nextConnectedOn =
+            options?.connectedOnByLeadId?.[lead.id] ??
+            (status === 'not_sent' ? null : lead.linkedinConnectedOn);
+          return {
+            ...lead,
+            status: nextLeadStatus,
+            linkedinStatus: status,
+            linkedinConnectedOn: nextConnectedOn,
+          };
+        })
+      );
+
+      if (isSupabaseConfigured && supabase && user) {
+        const promoteIds = leads
+          .filter((l) => idSet.has(l.id) && status === 'accepted' && l.status === 'queued')
           .map((l) => l.id);
-        if (toPromote.length > 0) {
-          return bulkUpdateLeads(toPromote, { status: 'connected' });
+        const demoteIds = leads
+          .filter((l) => idSet.has(l.id) && status !== 'accepted' && l.status === 'connected')
+          .map((l) => l.id);
+        const unchangedStatusIds = leadIds.filter(
+          (id) => !promoteIds.includes(id) && !demoteIds.includes(id)
+        );
+
+        const updates: PromiseLike<{ error: { message: string } | null }>[] = [];
+
+        if (promoteIds.length > 0) {
+          updates.push(
+            supabase
+              .from('leads')
+              .update({ linkedin_status: status, status: 'connected' })
+              .in('id', promoteIds)
+              .eq('user_id', user.id)
+          );
         }
-      } else {
-        const toDemote = leads
-          .filter((l) => idSet.has(l.id) && l.status === 'connected')
-          .map((l) => l.id);
-        if (toDemote.length > 0) {
-          return bulkUpdateLeads(toDemote, { status: 'queued' });
+        if (demoteIds.length > 0) {
+          updates.push(
+            supabase
+              .from('leads')
+              .update({ linkedin_status: status, status: 'queued' })
+              .in('id', demoteIds)
+              .eq('user_id', user.id)
+          );
+        }
+        if (unchangedStatusIds.length > 0) {
+          updates.push(
+            supabase
+              .from('leads')
+              .update({
+                linkedin_status: status,
+                ...(status === 'not_sent' ? { linkedin_connected_on: null } : {}),
+              })
+              .in('id', unchangedStatusIds)
+              .eq('user_id', user.id)
+          );
+        }
+
+        if (options?.connectedOnByLeadId) {
+          for (const [leadId, connectedOn] of Object.entries(
+            options.connectedOnByLeadId
+          )) {
+            if (!idSet.has(leadId) || !connectedOn) continue;
+            updates.push(
+              supabase
+                .from('leads')
+                .update({ linkedin_connected_on: connectedOn })
+                .eq('id', leadId)
+                .eq('user_id', user.id)
+            );
+          }
+        }
+
+        const results = await Promise.all(updates);
+        const firstError = results.find((r) => r.error)?.error;
+        if (firstError) {
+          setAllLeads(snapshot);
+          return { error: firstError.message };
         }
       }
 
       return { error: null };
     },
-    [rawActiveWorkspace, leads, bulkUpdateLeads]
+    [rawActiveWorkspace, allLeads, leads, user]
   );
 
   const setLinkedInStatus = useCallback(

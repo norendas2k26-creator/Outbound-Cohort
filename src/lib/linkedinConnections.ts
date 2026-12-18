@@ -68,6 +68,9 @@ export function getEffectiveLinkedInStatus(
   if (lead.status === 'connected') {
     return 'accepted';
   }
+  if (lead.linkedinStatus) {
+    return lead.linkedinStatus;
+  }
   return record?.status ?? 'not_sent';
 }
 
@@ -162,7 +165,7 @@ export function parseLinkedInConnectionsCsvText(csvText: string): {
 export function matchConnectionsAgainstLeads(
   connections: ParsedLinkedInConnection[],
   leads: Lead[],
-  records: Record<string, LinkedInConnectionRecord>
+  records: Record<string, LinkedInConnectionRecord> = {}
 ): LinkedInSyncPreview {
   const byUrl = new Map<string, ParsedLinkedInConnection>();
   const byEmail = new Map<string, ParsedLinkedInConnection>();

@@ -1,6 +1,8 @@
-import type { DbLeadStatus } from './database';
+import type { DbLeadStatus, DbLinkedInStatus } from './database';
+import type { TouchTemplates, ZohoRegion } from '../lib/emailTemplates';
 
 export type LeadStatus = DbLeadStatus;
+export type LinkedInStatus = DbLinkedInStatus;
 
 export type CohortStatus = 'active' | 'paused' | 'completed';
 
@@ -13,6 +15,10 @@ export interface Workspace {
   sentToday: number;
   senderEmail: string;
   timezone: string;
+  cadenceT1T2Days?: number;
+  cadenceT2T3Days?: number;
+  touchTemplates?: TouchTemplates;
+  zohoRegion?: ZohoRegion;
 }
 
 export interface Cohort {
@@ -41,6 +47,8 @@ export interface Lead {
   title: string;
   email: string;
   linkedinUrl: string;
+  linkedinStatus?: LinkedInStatus;
+  linkedinConnectedOn?: string | null;
   signalNote: string;
   status: LeadStatus;
   touch1At: string | null;

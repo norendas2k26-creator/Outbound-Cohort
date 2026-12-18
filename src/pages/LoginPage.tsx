@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, Loader2, Zap } from 'lucide-react';
 import { useAuth } from '../context/authStore';
-import { isSupabaseConfigured } from '../lib/supabase';
+import { isOAuthProviderEnabled, isSupabaseConfigured } from '../lib/supabase';
 
 type AuthMode = 'signin' | 'signup' | 'forgot';
 
@@ -49,6 +49,22 @@ export function LoginPage() {
   );
   const [notice, setNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [googleEnabled, setGoogleEnabled] = useState<boolean>(
+    !isSupabaseConfigured
+  );
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let active = true;
+    void isOAuthProviderEnabled('google').then((enabled) => {
+      if (active && enabled === true) {
+        setGoogleEnabled(true);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   if (!loading && user && !passwordRecovery) {
     return <Navigate to={fromPath} replace />;
@@ -244,7 +260,7 @@ export function LoginPage() {
           </form>
         ) : (
           <>
-            {mode !== 'forgot' && (
+            {mode !== 'forgot' && googleEnabled && (
               <>
                 {/* Google OAuth */}
                 <button

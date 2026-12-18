@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import {
+  isOAuthProviderEnabled,
+  isSupabaseConfigured,
+  supabase,
+} from '../lib/supabase';
 import type { ProfileRow } from '../types/database';
 import { AuthContext, type AuthResult } from './authStore';
 
@@ -246,6 +250,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         localStorage.setItem(DEMO_USER_STORAGE_KEY, JSON.stringify(demoUser));
         setUser(demoUser);
         return { error: null };
+      }
+
+      const enabled = await isOAuthProviderEnabled(provider);
+      if (enabled === false) {
+        return {
+          error:
+            'Google sign-in is not enabled on this Supabase project yet. Use Work Email & Password below, or enable Google under Supabase Dashboard → Authentication → Providers.',
+        };
       }
 
       const { error } = await supabase.auth.signInWithOAuth({

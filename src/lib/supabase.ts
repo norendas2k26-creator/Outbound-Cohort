@@ -18,3 +18,29 @@ export const supabase: SupabaseClient<Database> | null = isSupabaseConfigured
       },
     })
   : null;
+
+export async function isOAuthProviderEnabled(
+  provider: 'google'
+): Promise<boolean | null> {
+  if (!isSupabaseConfigured || !supabaseUrl || !supabaseAnonKey) {
+    return null;
+  }
+
+  try {
+    const response = await fetch(`${supabaseUrl}/auth/v1/settings`, {
+      headers: {
+        apikey: supabaseAnonKey,
+      },
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as {
+      external?: Record<string, boolean>;
+    };
+    if (!data?.external || typeof data.external[provider] !== 'boolean') {
+      return null;
+    }
+    return data.external[provider];
+  } catch {
+    return null;
+  }
+}

@@ -4,7 +4,13 @@ import type {
   LinkedInConnectionRecord,
   LinkedInConnectionStatus,
 } from '../lib/linkedinConnections';
-import type { Cohort, Lead, LeadStatus, Workspace } from '../types/outbound';
+import type {
+  Cohort,
+  Lead,
+  LeadStatus,
+  LinkedInStatus,
+  Workspace,
+} from '../types/outbound';
 
 export interface CreateWorkspaceResult {
   workspace: Workspace | null;
@@ -28,6 +34,8 @@ export interface NewLeadInput {
   title?: string;
   email?: string;
   linkedinUrl?: string;
+  linkedinStatus?: LinkedInStatus;
+  linkedinConnectedOn?: string | null;
   signalNote?: string;
   notes?: string;
   status?: LeadStatus;
@@ -41,6 +49,8 @@ export interface LeadPatch {
   title?: string;
   email?: string;
   linkedinUrl?: string;
+  linkedinStatus?: LinkedInStatus;
+  linkedinConnectedOn?: string | null;
   signalNote?: string;
   status?: LeadStatus;
   touch1At?: string | null;
