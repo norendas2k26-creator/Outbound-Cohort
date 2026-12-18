@@ -630,6 +630,82 @@ function WorkspaceProviderInner({
     [user, setActiveWorkspaceId]
   );
 
+  const deleteWorkspace = useCallback(
+    async (workspaceId: string): Promise<{ error: string | null }> => {
+      if (!user) {
+        return { error: 'You must be signed in.' };
+      }
+      if (workspaces.length <= 1) {
+        return { error: 'You must keep at least one workspace.' };
+      }
+      if (!workspaces.some((ws) => ws.id === workspaceId)) {
+        return { error: 'Workspace not found.' };
+      }
+
+      const prevWorkspaces = workspaces;
+      const prevCohorts = allCohorts;
+      const prevLeads = allLeads;
+      const prevActiveId = activeWorkspaceId;
+
+      const remaining = workspaces.filter((ws) => ws.id !== workspaceId);
+
+      setWorkspaces(remaining);
+      setAllCohorts((prev) => prev.filter((c) => c.workspaceId !== workspaceId));
+      setAllLeads((prev) => prev.filter((l) => l.workspaceId !== workspaceId));
+
+      if (rawActiveWorkspace?.id === workspaceId && remaining[0]) {
+        setActiveWorkspaceId(remaining[0].id);
+      }
+
+      if (!isSupabaseConfigured || !supabase) {
+        try {
+          localStorage.setItem(
+            getStorageKey(DEMO_WORKSPACES_KEY_PREFIX, user.id),
+            JSON.stringify(remaining)
+          );
+        } catch {
+          // Ignore storage write failures
+        }
+      } else {
+        const { error: deleteError } = await supabase
+          .from('workspaces')
+          .delete()
+          .eq('id', workspaceId)
+          .eq('user_id', user.id);
+
+        if (deleteError) {
+          setWorkspaces(prevWorkspaces);
+          setAllCohorts(prevCohorts);
+          setAllLeads(prevLeads);
+          if (prevActiveId) {
+            setActiveWorkspaceId(prevActiveId);
+          }
+          return { error: deleteError.message };
+        }
+      }
+
+      try {
+        localStorage.removeItem(`${CADENCE_KEY_PREFIX}${workspaceId}`);
+        localStorage.removeItem(`${TEMPLATES_KEY_PREFIX}${workspaceId}`);
+        localStorage.removeItem(`${ZOHO_REGION_KEY_PREFIX}${workspaceId}`);
+        localStorage.removeItem(`${LI_STATUS_KEY_PREFIX}${workspaceId}`);
+      } catch {
+        // Ignore storage cleanup failures
+      }
+
+      return { error: null };
+    },
+    [
+      user,
+      workspaces,
+      allCohorts,
+      allLeads,
+      activeWorkspaceId,
+      rawActiveWorkspace?.id,
+      setActiveWorkspaceId,
+    ]
+  );
+
   const createCohort = useCallback(
     async (
       name: string,
@@ -1267,6 +1343,7 @@ function WorkspaceProviderInner({
         createWorkspace,
         updateWorkspace,
         updateWorkspaceCap,
+        deleteWorkspace,
         cadence,
         updateCadence,
         touchTemplates,

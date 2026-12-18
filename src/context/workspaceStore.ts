@@ -69,6 +69,7 @@ export interface WorkspaceContextValue {
     workspaceId: string,
     dailySendCap: number
   ) => Promise<void>;
+  deleteWorkspace: (workspaceId: string) => Promise<{ error: string | null }>;
   cadence: CadenceSettings;
   updateCadence: (workspaceId: string, next: CadenceSettings) => void;
   touchTemplates: TouchTemplates;

@@ -6,6 +6,7 @@ import {
   Loader2,
   Mail,
   RotateCcw,
+  Trash2,
 } from 'lucide-react';
 import { useAuth } from '../context/authStore';
 import { useWorkspace, type CadenceSettings } from '../context/workspaceStore';
@@ -430,14 +431,152 @@ function TouchTemplatesForm({
   );
 }
 
+function DeleteWorkspaceCard({
+  workspace,
+  canDelete,
+  cohortCount,
+  leadCount,
+  onDelete,
+}: {
+  workspace: Workspace;
+  canDelete: boolean;
+  cohortCount: number;
+  leadCount: number;
+  onDelete: (workspaceId: string) => Promise<{ error: string | null }>;
+}) {
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmInput, setConfirmInput] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const nameMatches = confirmInput.trim() === workspace.name;
+
+  const handleDelete = async () => {
+    if (!canDelete || !nameMatches) return;
+    setDeleting(true);
+    setError(null);
+    const res = await onDelete(workspace.id);
+    setDeleting(false);
+    if (res.error) {
+      setError(res.error);
+      return;
+    }
+    setConfirmOpen(false);
+    setConfirmInput('');
+  };
+
+  return (
+    <div className="bg-white border border-rose-200 rounded-lg p-4 space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 className="text-[13px] font-semibold text-rose-900">
+            Danger Zone — Delete Workspace
+          </h3>
+          <p className="text-[11px] text-zinc-500 mt-0.5">
+            Permanently delete <span className="font-medium text-zinc-800">{workspace.name}</span>{' '}
+            along with its {cohortCount} {cohortCount === 1 ? 'cohort' : 'cohorts'} and{' '}
+            {leadCount} {leadCount === 1 ? 'lead' : 'leads'}.
+          </p>
+        </div>
+
+        {!confirmOpen && (
+          <button
+            type="button"
+            disabled={!canDelete}
+            onClick={() => {
+              setError(null);
+              setConfirmInput('');
+              setConfirmOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[12px] font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Delete Workspace</span>
+          </button>
+        )}
+      </div>
+
+      {!canDelete && (
+        <p className="text-[11px] text-zinc-500">
+          You must keep at least one workspace. Create another workspace before
+          deleting this one.
+        </p>
+      )}
+
+      {error && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 px-2.5 py-2 rounded bg-rose-50 border border-rose-200 text-[12px] text-rose-700"
+        >
+          <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {confirmOpen && canDelete && (
+        <div className="pt-3 border-t border-rose-100 space-y-3">
+          <div>
+            <label
+              htmlFor="confirm-delete-workspace"
+              className="block text-[11px] font-medium text-zinc-700 mb-1"
+            >
+              Type <span className="font-mono font-semibold text-zinc-900">{workspace.name}</span> to confirm deletion
+            </label>
+            <input
+              id="confirm-delete-workspace"
+              type="text"
+              value={confirmInput}
+              onChange={(e) => setConfirmInput(e.target.value)}
+              placeholder={workspace.name}
+              className="w-full max-w-sm px-2.5 py-1.5 text-[12px] bg-white border border-rose-200 rounded-md focus:outline-none focus:border-rose-400"
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={!nameMatches || deleting}
+              onClick={() => void handleDelete()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[12px] font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {deleting ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="w-3.5 h-3.5" />
+              )}
+              <span>Permanently Delete Workspace</span>
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => {
+                setConfirmOpen(false);
+                setConfirmInput('');
+                setError(null);
+              }}
+              className="px-3 py-1.5 rounded-md border border-zinc-200 bg-white hover:bg-zinc-50 text-[12px] font-medium text-zinc-700"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function SettingsPage() {
   const { profile } = useAuth();
   const {
+    workspaces,
     activeWorkspace,
+    cohorts,
+    leads,
     cadence,
     touchTemplates,
     zohoRegion,
     updateWorkspace,
+    deleteWorkspace,
     updateCadence,
     updateTouchTemplates,
     updateZohoRegion,
@@ -570,6 +709,15 @@ export function SettingsPage() {
           </a>
         </div>
       </div>
+
+      <DeleteWorkspaceCard
+        key={`delete-${activeWorkspace.id}`}
+        workspace={activeWorkspace}
+        canDelete={workspaces.length > 1}
+        cohortCount={cohorts.length}
+        leadCount={leads.length}
+        onDelete={deleteWorkspace}
+      />
     </div>
   );
 }
