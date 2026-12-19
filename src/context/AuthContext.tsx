@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
-import {
-  isOAuthProviderEnabled,
-  isSupabaseConfigured,
-  supabase,
-} from '../lib/supabase';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type { ProfileRow } from '../types/database';
 import { AuthContext, type AuthResult } from './authStore';
 
@@ -243,39 +239,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     []
   );
 
-  const signInWithOAuth = useCallback(
-    async (provider: 'google'): Promise<AuthResult> => {
-      if (!isSupabaseConfigured || !supabase) {
-        const demoUser = createDemoUser('alex@sprintpulse.io', 'Alex Rivera');
-        localStorage.setItem(DEMO_USER_STORAGE_KEY, JSON.stringify(demoUser));
-        setUser(demoUser);
-        return { error: null };
-      }
-
-      const enabled = await isOAuthProviderEnabled(provider);
-      if (enabled === false) {
-        return {
-          error:
-            'Google sign-in is not enabled on this Supabase project yet. Use Work Email & Password below, or enable Google under Supabase Dashboard → Authentication → Providers.',
-        };
-      }
-
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider,
-        options: {
-          redirectTo: `${window.location.origin}/queue`,
-        },
-      });
-
-      if (error) {
-        return { error: error.message };
-      }
-
-      return { error: null };
-    },
-    []
-  );
-
   const resetPasswordForEmail = useCallback(
     async (email: string): Promise<AuthResult> => {
       const trimmedEmail = email.trim();
@@ -354,7 +317,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         passwordRecovery,
         signInWithPassword,
         signUp,
-        signInWithOAuth,
         resetPasswordForEmail,
         updatePassword,
         signOut,

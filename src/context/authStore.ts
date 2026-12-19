@@ -19,7 +19,6 @@ export interface AuthContextValue {
     password: string,
     fullName?: string
   ) => Promise<AuthResult>;
-  signInWithOAuth: (provider: 'google') => Promise<AuthResult>;
   resetPasswordForEmail: (email: string) => Promise<AuthResult>;
   updatePassword: (newPassword: string) => Promise<AuthResult>;
   signOut: () => Promise<void>;
