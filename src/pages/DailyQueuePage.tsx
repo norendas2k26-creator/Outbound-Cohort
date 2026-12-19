@@ -139,7 +139,15 @@ export function DailyQueuePage() {
   const [activeTab, setActiveTab] = useState<QueueTab>('touch1');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [composingLead, setComposingLead] = useState<Lead | null>(null);
+  const [composingLeadId, setComposingLeadId] = useState<string | null>(null);
+
+  const composingLead = useMemo(
+    () =>
+      composingLeadId
+        ? leads.find((l) => l.id === composingLeadId) ?? null
+        : null,
+    [composingLeadId, leads]
+  );
 
   const today = getLocalDateString();
 
@@ -492,7 +500,7 @@ export function DailyQueuePage() {
                     </a>
                   )}
 
-                  {lead.email && (
+                  {lead.email ? (
                     <button
                       type="button"
                       onClick={() => handleCopyEmail(lead)}
@@ -513,13 +521,22 @@ export function DailyQueuePage() {
                         </>
                       )}
                     </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setComposingLeadId(lead.id)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-dashed border-zinc-300 bg-white hover:bg-zinc-50 text-[11px] font-medium text-zinc-500 hover:text-zinc-800 transition-colors"
+                      title="Add email address"
+                    >
+                      <span>+ Add email</span>
+                    </button>
                   )}
 
                   <OutcomeMenu lead={lead} onOutcome={handleOutcome} />
 
                   <button
                     type="button"
-                    onClick={() => setComposingLead(lead)}
+                    onClick={() => setComposingLeadId(lead.id)}
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 text-[11px] font-medium transition-colors"
                   >
                     <Mail className="w-3 h-3 text-zinc-600" />
@@ -552,7 +569,8 @@ export function DailyQueuePage() {
             activeWorkspace.name
           }
           zohoRegion={zohoRegion}
-          onClose={() => setComposingLead(null)}
+          onClose={() => setComposingLeadId(null)}
+          onSaveEmail={(leadId, email) => updateLead(leadId, { email })}
           onMarkSent={handleMarkTouchSent}
         />
       )}

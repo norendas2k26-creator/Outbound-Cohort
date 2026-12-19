@@ -4,15 +4,18 @@ import Papa from 'papaparse';
 import {
   AlertCircle,
   Archive,
+  Check,
   CheckCircle2,
   Clock,
   Download,
   ExternalLink,
   FolderInput,
   Link2,
+  Pencil,
   Plus,
   Search,
   Trash2,
+  X,
 } from 'lucide-react';
 import { AddLeadModal } from '../components/AddLeadModal';
 import { LeadDrawer } from '../components/LeadDrawer';
@@ -33,6 +36,8 @@ function ensureHttps(url: string): string {
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
   return `https://${trimmed}`;
 }
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const LI_SELECT_STYLES: Record<LinkedInConnectionStatus, string> = {
   not_sent: 'bg-white border-zinc-200 text-zinc-600',
@@ -66,6 +71,43 @@ export function AllLeadsPage() {
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [editingEmailLeadId, setEditingEmailLeadId] = useState<string | null>(
+    null
+  );
+  const [editingEmailValue, setEditingEmailValue] = useState('');
+  const [savingEmail, setSavingEmail] = useState(false);
+
+  const startEditingEmail = (leadId: string, currentEmail: string) => {
+    setActionError(null);
+    setEditingEmailLeadId(leadId);
+    setEditingEmailValue(currentEmail);
+  };
+
+  const cancelEditingEmail = () => {
+    setEditingEmailLeadId(null);
+    setEditingEmailValue('');
+  };
+
+  const commitEditingEmail = async (leadId: string, currentEmail: string) => {
+    const trimmed = editingEmailValue.trim();
+    if (trimmed && !EMAIL_PATTERN.test(trimmed)) {
+      setActionError('Please enter a valid email address.');
+      return;
+    }
+    if (trimmed === currentEmail.trim()) {
+      cancelEditingEmail();
+      return;
+    }
+    setSavingEmail(true);
+    setActionError(null);
+    const res = await updateLead(leadId, { email: trimmed });
+    setSavingEmail(false);
+    if (res.error) {
+      setActionError(res.error);
+      return;
+    }
+    cancelEditingEmail();
+  };
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -507,8 +549,79 @@ export function AllLeadsPage() {
                         {[lead.title, lead.company].filter(Boolean).join(' @ ') ||
                           '—'}
                       </td>
-                      <td className="py-2 px-3 text-zinc-600 max-w-[180px] truncate">
-                        {lead.email || '—'}
+                      <td
+                        className="py-2 px-3 text-zinc-600 max-w-[220px]"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {editingEmailLeadId === lead.id ? (
+                          <div className="flex items-center gap-1">
+                            <input
+                              type="email"
+                              autoFocus
+                              disabled={savingEmail}
+                              value={editingEmailValue}
+                              onChange={(e) =>
+                                setEditingEmailValue(e.target.value)
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  void commitEditingEmail(lead.id, lead.email);
+                                } else if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  cancelEditingEmail();
+                                }
+                              }}
+                              placeholder="lead@company.com"
+                              aria-label={`Edit email for ${lead.fullName}`}
+                              className="w-40 px-1.5 py-0.5 text-[11px] bg-white border border-zinc-300 rounded text-zinc-900 focus:outline-none focus:border-zinc-500"
+                            />
+                            <button
+                              type="button"
+                              disabled={savingEmail}
+                              onClick={() =>
+                                void commitEditingEmail(lead.id, lead.email)
+                              }
+                              aria-label="Save email"
+                              className="p-0.5 rounded hover:bg-emerald-50 text-emerald-700 disabled:opacity-50"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingEmail}
+                              onClick={cancelEditingEmail}
+                              aria-label="Cancel email edit"
+                              className="p-0.5 rounded hover:bg-zinc-100 text-zinc-500 disabled:opacity-50"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              startEditingEmail(lead.id, lead.email)
+                            }
+                            title={
+                              lead.email
+                                ? `Click to edit ${lead.email}`
+                                : 'Click to add email'
+                            }
+                            className="group inline-flex items-center gap-1 max-w-full text-left hover:text-zinc-900"
+                          >
+                            <span
+                              className={`truncate ${
+                                lead.email
+                                  ? 'text-zinc-600 group-hover:text-zinc-900'
+                                  : 'text-zinc-400 group-hover:text-zinc-700'
+                              }`}
+                            >
+                              {lead.email || '+ Add email'}
+                            </span>
+                            <Pencil className="w-2.5 h-2.5 shrink-0 text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+                          </button>
+                        )}
                       </td>
                       <td className="py-2 px-3 text-zinc-600 max-w-[170px] truncate">
                         {lead.cohortName}

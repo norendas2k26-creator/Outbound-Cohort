@@ -27,6 +27,7 @@ interface SendTouchModalProps {
   senderName: string;
   zohoRegion: ZohoRegion;
   onClose: () => void;
+  onSaveEmail?: (leadId: string, email: string) => Promise<{ error: string | null }>;
   onMarkSent: (lead: Lead, updatedEmail?: string) => Promise<boolean>;
 }
 
@@ -43,6 +44,7 @@ export function SendTouchModal({
   senderName,
   zohoRegion,
   onClose,
+  onSaveEmail,
   onMarkSent,
 }: SendTouchModalProps) {
   const initialDraft = useMemo(
@@ -56,12 +58,35 @@ export function SendTouchModal({
   const [copiedField, setCopiedField] = useState<'subject' | 'body' | 'all' | null>(
     null
   );
+  const [savingEmail, setSavingEmail] = useState(false);
+  const [emailSavedNotice, setEmailSavedNotice] = useState(false);
+  const [emailError, setEmailError] = useState<string | null>(null);
   const [marking, setMarking] = useState(false);
 
   const touchLabel = TOUCH_LABELS[touchStep];
   const trimmedTo = toEmail.trim();
+  const emailChanged = trimmedTo !== lead.email.trim();
   const mailtoUrl = trimmedTo ? buildMailtoUrl(trimmedTo, subject, body) : '';
   const zohoUrl = getZohoWebmailUrl(zohoRegion);
+
+  const handleSaveEmail = async () => {
+    if (!onSaveEmail) return;
+    if (trimmedTo && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedTo)) {
+      setEmailError('Please enter a valid email address.');
+      return;
+    }
+    setSavingEmail(true);
+    setEmailError(null);
+    setEmailSavedNotice(false);
+    const res = await onSaveEmail(lead.id, trimmedTo);
+    setSavingEmail(false);
+    if (res.error) {
+      setEmailError(res.error);
+      return;
+    }
+    setEmailSavedNotice(true);
+    setTimeout(() => setEmailSavedNotice(false), 1600);
+  };
 
   const handleCopy = async (kind: 'subject' | 'body' | 'all') => {
     const text =
@@ -143,20 +168,45 @@ export function SendTouchModal({
           )}
 
           <div>
-            <label
-              htmlFor="compose-to"
-              className="block text-[11px] font-medium text-zinc-600 mb-1"
-            >
-              To (Recipient Email)
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label
+                htmlFor="compose-to"
+                className="block text-[11px] font-medium text-zinc-600"
+              >
+                To (Recipient Email)
+              </label>
+              {onSaveEmail && emailChanged ? (
+                <button
+                  type="button"
+                  disabled={savingEmail}
+                  onClick={() => void handleSaveEmail()}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-700 hover:text-zinc-950 disabled:opacity-50"
+                >
+                  {savingEmail && <Loader2 className="w-3 h-3 animate-spin" />}
+                  <span>Save to lead</span>
+                </button>
+              ) : (
+                emailSavedNotice && (
+                  <span className="text-[11px] font-medium text-emerald-700">
+                    Saved to lead
+                  </span>
+                )
+              )}
+            </div>
             <input
               id="compose-to"
               type="email"
               value={toEmail}
-              onChange={(e) => setToEmail(e.target.value)}
+              onChange={(e) => {
+                setToEmail(e.target.value);
+                if (emailError) setEmailError(null);
+              }}
               placeholder="lead@company.com"
               className="w-full px-2.5 py-1.5 text-[12px] bg-white border border-zinc-200 rounded-md text-zinc-900 focus:outline-none focus:border-zinc-400"
             />
+            {emailError && (
+              <p className="mt-1 text-[11px] text-rose-600">{emailError}</p>
+            )}
           </div>
 
           <div>

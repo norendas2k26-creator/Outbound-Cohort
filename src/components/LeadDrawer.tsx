@@ -25,6 +25,7 @@ function ensureHttps(url: string): string {
 
 export function LeadDrawer({ lead, onClose, onSave }: LeadDrawerProps) {
   const { linkedinStatuses, setLinkedInStatus } = useWorkspace();
+  const [email, setEmail] = useState(lead.email);
   const [status, setStatus] = useState<LeadStatus>(lead.status);
   const [nextFollowupDate, setNextFollowupDate] = useState(
     lead.nextFollowupDate ?? ''
@@ -59,6 +60,7 @@ export function LeadDrawer({ lead, onClose, onSave }: LeadDrawerProps) {
     setSavedNotice(false);
 
     const res = await onSave(lead.id, {
+      email: email.trim(),
       status,
       nextFollowupDate: nextFollowupDate || null,
       signalNote,
@@ -116,10 +118,17 @@ export function LeadDrawer({ lead, onClose, onSave }: LeadDrawerProps) {
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-zinc-500">Email</span>
-              <span className="text-zinc-800 truncate">
-                {lead.email || '—'}
-              </span>
+              <label htmlFor="drawer-email" className="text-zinc-500 shrink-0">
+                Email
+              </label>
+              <input
+                id="drawer-email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="lead@company.com"
+                className="w-56 max-w-full px-2 py-1 text-[12px] text-zinc-800 bg-white border border-zinc-200 rounded focus:outline-none focus:border-zinc-400"
+              />
             </div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-zinc-500">LinkedIn</span>
@@ -287,7 +296,7 @@ export function LeadDrawer({ lead, onClose, onSave }: LeadDrawerProps) {
                 className="px-3 py-1.5 rounded-md bg-zinc-900 hover:bg-zinc-800 text-white text-[12px] font-medium inline-flex items-center gap-1.5 disabled:opacity-60"
               >
                 {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Save Notes</span>
+                <span>Save Changes</span>
               </button>
             </div>
           </div>
